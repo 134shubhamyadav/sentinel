@@ -1,44 +1,37 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
+import { motion } from 'framer-motion';
 import {
-  AlertTriangle,
   ArrowRight,
-  ChevronDown,
-  ClipboardList,
-  FileWarning,
   Mic,
-  ScanSearch,
   Send,
   ShieldCheck,
-  UserCheck,
 } from 'lucide-react';
-import { RiskLabel } from '../components/RiskLabel';
+import { Bar, BarChart, Cell, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
+import { ProtectionNetworkVisual } from '../components/graphics/ProtectionNetworkVisual';
+import { TrustNetworkGraphic } from '../components/graphics/TrustNetworkGraphic';
 import { useSentinel } from '../context/SentinelContext';
-import { JUDGE_DEMO_SCENARIOS } from '../data/testCases';
-import { formatINR } from '../utils/format';
+import { UI_STRINGS } from '../data/uiStrings';
+import { formatINR, getLanguageLabel } from '../utils/format';
 
 export function OverviewPage() {
   const {
+    user,
+    demoMode,
+    setDemoMode,
     metrics,
+    settings,
     scamScans,
     transactions,
     complaints,
+    communityReports,
     queueAssistantPrompt,
   } = useSentinel();
   const [prompt, setPrompt] = useState('');
-  const [demoOpen, setDemoOpen] = useState(false);
   const navigate = useNavigate();
-  const demoRef = useRef<HTMLDivElement | null>(null);
+  const t = UI_STRINGS[settings.language] ?? UI_STRINGS.english;
 
-  useEffect(() => {
-    const onOutsideClick = (event: MouseEvent) => {
-      if (demoRef.current && !demoRef.current.contains(event.target as Node)) {
-        setDemoOpen(false);
-      }
-    };
-    document.addEventListener('mousedown', onOutsideClick);
-    return () => document.removeEventListener('mousedown', onOutsideClick);
-  }, []);
+  const firstName = (user.displayName || user.email?.split('@')[0] || 'there').split(' ')[0];
 
   const handleAskSubmit = (event: React.FormEvent) => {
     event.preventDefault();
@@ -51,18 +44,16 @@ export function OverviewPage() {
     navigate('/assistant');
   };
 
+  const handleSuggestionClick = (question: string) => {
+    queueAssistantPrompt(question, false);
+    navigate('/assistant');
+  };
+
   const handleVoiceLaunch = () => {
     queueAssistantPrompt('', true);
     navigate('/assistant');
   };
 
-  const handleLoadDemo = (scenarioPrompt: string) => {
-    setDemoOpen(false);
-    queueAssistantPrompt(scenarioPrompt, false);
-    navigate('/assistant');
-  };
-
-  // Derive recent security activity strictly from live application state
   const activityItems = useMemo(() => {
     const items: Array<{
       id: string;
@@ -70,391 +61,347 @@ export function OverviewPage() {
       subtitle: string;
       timestamp: string;
       route: string;
-      tone: 'danger' | 'warning' | 'info' | 'success';
-      badgeText: string;
+      statusText: string;
+      toneColor: string;
     }> = [];
 
-    if (scamScans[0]) {
-      const topScan = scamScans[0];
+    for (const scan of scamScans.slice(0, 2)) {
       items.push({
-        id: topScan.id,
-        title: `${topScan.channel} message scanned (${topScan.analysis.category} risk)`,
-        subtitle: topScan.analysis.reasons[0] ?? topScan.text.slice(0, 72),
-        timestamp: topScan.timestamp,
+        id: scan.id,
+        title: `${scan.channel} message analyzed`,
+        subtitle: scan.analysis.headline || scan.analysis.reasons[0] || scan.text.slice(0, 72),
+        timestamp: scan.timestamp,
         route: '/scam-detection',
-        tone: topScan.analysis.category === 'High' ? 'danger' : topScan.analysis.category === 'Medium' ? 'warning' : 'success',
-        badgeText: `${topScan.analysis.score}/100`,
+        statusText: `${scan.analysis.category} · ${scan.analysis.score}/100`,
+        toneColor:
+          scan.analysis.category === 'High'
+            ? 'text-[#DF4D54]'
+            : scan.analysis.category === 'Medium'
+              ? 'text-[#B45309]'
+              : 'text-[#159B70]',
       });
     }
 
-    const activeComplaint = complaints.find((c) => c.status !== 'Resolved');
-    if (activeComplaint) {
+    for (const cmp of complaints.slice(0, 2)) {
       items.push({
-        id: activeComplaint.id,
-        title: `Complaint ${activeComplaint.id} · ${activeComplaint.status}`,
-        subtitle: `${activeComplaint.category}${activeComplaint.amount ? ` · ${formatINR(activeComplaint.amount)}` : ''}`,
-        timestamp: activeComplaint.updatedAt,
+        id: cmp.id,
+        title: `Complaint ${cmp.referenceCode}`,
+        subtitle: `${cmp.category}${cmp.amount ? ` · ${formatINR(cmp.amount)}` : ''}`,
+        timestamp: cmp.updatedAt,
         route: '/complaints',
-        tone: 'warning',
-        badgeText: activeComplaint.status,
+        statusText: cmp.status,
+        toneColor: cmp.status === 'Resolved' ? 'text-[#159B70]' : 'text-[#B45309]',
       });
     }
 
-    const flaggedTxs = transactions.filter((t) => t.status === 'Flagged').slice(0, 2);
-    for (const tx of flaggedTxs) {
+    for (const tx of transactions.filter((t) => t.status === 'Flagged').slice(0, 2)) {
       items.push({
         id: tx.id,
-        title: `Payment flagged: ${tx.recipient}`,
-        subtitle: `${formatINR(tx.amount)} via ${tx.type} · ${tx.riskReasons[0]}`,
-        timestamp: `${tx.date}, ${tx.time}`,
+        title: `Flagged transaction: ${tx.recipient}`,
+        subtitle: `${formatINR(tx.amount)} via ${tx.type}`,
+        timestamp: tx.txDate,
         route: '/transactions',
-        tone: tx.riskCategory === 'High' ? 'danger' : 'warning',
-        badgeText: `${tx.riskCategory} risk`,
+        statusText: `${tx.riskCategory} risk`,
+        toneColor: 'text-[#DF4D54]',
       });
     }
 
-    const resolvedComplaint = complaints.find((c) => c.status === 'Resolved');
-    if (resolvedComplaint) {
-      items.push({
-        id: resolvedComplaint.id,
-        title: `Complaint ${resolvedComplaint.id} resolved`,
-        subtitle: `${resolvedComplaint.category}${resolvedComplaint.amount ? ` · ${formatINR(resolvedComplaint.amount)}` : ''} (illustrative)`,
-        timestamp: resolvedComplaint.updatedAt,
-        route: '/complaints',
-        tone: 'success',
-        badgeText: 'Resolved',
-      });
-    }
-
-    return items.slice(0, 5);
+    return items.slice(0, 6);
   }, [complaints, scamScans, transactions]);
 
-  const toneBar = {
-    danger: 'text-[#E5484D] bg-[#E5484D]/10',
-    warning: 'text-[#B45309] bg-[#F59E0B]/15',
-    info: 'text-[#0099CC] bg-[#00BAF2]/12',
-    success: 'text-[#16A36A] bg-[#16A36A]/10',
-  };
+  const riskChartData = useMemo(() => {
+    const low =
+      scamScans.filter((s) => s.analysis.category === 'Low').length +
+      transactions.filter((t) => t.riskCategory === 'Low').length;
+    const med =
+      scamScans.filter((s) => s.analysis.category === 'Medium').length +
+      transactions.filter((t) => t.riskCategory === 'Medium').length;
+    const high =
+      scamScans.filter((s) => s.analysis.category === 'High').length +
+      transactions.filter((t) => t.riskCategory === 'High').length;
+    return [
+      { label: 'Low', count: low, color: '#159B70' },
+      { label: 'Medium', count: med, color: '#E8A23A' },
+      { label: 'High', count: high, color: '#DF4D54' },
+    ];
+  }, [scamScans, transactions]);
+
+  const totalInsightPoints = riskChartData.reduce((acc, item) => acc + item.count, 0);
 
   return (
-    <div className="space-y-6 animate-fade-in">
-      {/* Greeting & Discreet Demo Trigger */}
+    <motion.div
+      initial={{ opacity: 0, y: 6 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
+      className="space-y-8"
+    >
+      {/* Editorial Greeting */}
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-[#102A43]">
-            Good morning, Shubham
+          <h1 className="text-[30px] font-bold tracking-[-0.03em] text-[#102A43]">
+            {t.greetingPrefix}, {firstName}.
           </h1>
-          <p className="mt-1 text-sm text-[#64748B]">
-            Your financial safety, all in one place.
+          <p className="mt-1 text-sm text-[#66788A]">
+            {t.overviewSub}
+            {demoMode && ` · ${t.demoModeLabel}`}
           </p>
         </div>
 
-        <div ref={demoRef} className="relative">
-          <button
-            type="button"
-            onClick={() => setDemoOpen((prev) => !prev)}
-            className="inline-flex h-9 items-center gap-2 rounded-lg border border-[#E5EAF0] bg-white px-3.5 text-xs font-semibold text-[#172B4D] transition-colors hover:border-[#00BAF2] hover:text-[#102A43] whitespace-nowrap shrink-0"
-          >
-            <span>Load Demo Scenario</span>
-            <ChevronDown className="h-3.5 w-3.5 text-[#64748B]" aria-hidden="true" />
-          </button>
-
-          {demoOpen && (
-            <div className="absolute right-0 z-20 mt-2 w-80 overflow-hidden rounded-xl border border-[#E5EAF0] bg-white shadow-lg">
-              <div className="border-b border-[#E5EAF0] bg-[#F5F8FC] px-4 py-2.5">
-                <p className="text-[11px] font-semibold text-[#102A43]">
-                  Judge Demonstration Mode
-                </p>
-                <p className="text-[11px] text-[#64748B]">
-                  Runs offline rule engines inside Sentinel Assistant
-                </p>
-              </div>
-              <div className="divide-y divide-[#E5EAF0]">
-                {JUDGE_DEMO_SCENARIOS.map((sc) => (
-                  <button
-                    key={sc.id}
-                    type="button"
-                    onClick={() => handleLoadDemo(sc.prompt)}
-                    className="block w-full px-4 py-3 text-left transition-colors hover:bg-[#F5F8FC]"
-                  >
-                    <p className="text-xs font-semibold text-[#102A43]">
-                      {sc.number}. {sc.title}
-                    </p>
-                    <p className="mt-0.5 text-[11px] text-[#64748B]">{sc.prompt}</p>
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
-        </div>
+        <button
+          type="button"
+          onClick={() => setDemoMode(!demoMode)}
+          className={`h-9 rounded-lg border px-3.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
+            demoMode
+              ? 'border-[#E8A23A]/45 bg-[#E8A23A]/10 text-[#7C4A03]'
+              : 'border-[#E4EBF2] bg-white text-[#142C43] hover:bg-[#F4F8FC]'
+          }`}
+        >
+          {demoMode ? 'Exit Demo Mode' : 'Explore Demo Scenarios'}
+        </button>
       </div>
 
-      {/* Prominent Security Status Section + Live Derived Metrics */}
-      <section className="overflow-hidden rounded-xl border border-[#E5EAF0] bg-white">
-        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[#E5EAF0] bg-[#102A43] px-6 py-5 text-white">
-          <div className="flex items-start gap-3.5">
-            <div className="mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-[#00BAF2]/15 text-[#00BAF2]">
-              <ShieldCheck className="h-5 w-5" aria-hidden="true" />
+      {/* Hero Protection Panel + Subtle Architectural Grid */}
+      <section className="sentinel-hero-gradient relative overflow-hidden rounded-2xl border border-[#0B1F33] text-white shadow-[0_24px_60px_-32px_rgba(11,31,51,0.75)]">
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 opacity-[0.06] [background-image:linear-gradient(to_right,#fff_1px,transparent_1px),linear-gradient(to_bottom,#fff_1px,transparent_1px)] [background-size:52px_52px]"
+        />
+        <div className="relative z-10 grid grid-cols-1 items-center gap-6 px-7 py-9 lg:grid-cols-12 lg:px-10">
+          <div className="space-y-4 lg:col-span-7">
+            <div className="flex items-center gap-2 text-xs font-medium text-[#90E0F8]">
+              <ShieldCheck className="h-4 w-4 text-[#00BAF2]" aria-hidden="true" />
+              <span>{t.heroEyebrow}</span>
+              <span aria-hidden="true">·</span>
+              <span>English, हिन्दी &amp; मराठी</span>
             </div>
-            <div>
-              <h2 className="text-lg font-semibold tracking-tight">
-                You&apos;re protected with Sentinel
-              </h2>
-              <p className="mt-0.5 text-xs text-slate-300">
-                Scam hone se pehle bolke pucho. Hone ke baad bolke complaint karo.
-              </p>
+
+            <h2 className="max-w-xl text-3xl font-bold leading-[1.12] tracking-[-0.025em] sm:text-[34px]">
+              {t.heroHeadline}
+            </h2>
+
+            <p className="max-w-lg text-sm leading-relaxed text-slate-300">
+              {t.heroSubline}
+            </p>
+
+            <div className="flex flex-wrap items-center gap-3 pt-2">
+              <Link
+                to="/assistant"
+                className="sentinel-accent-gradient inline-flex h-11 items-center gap-2 rounded-xl px-5 text-sm font-semibold text-[#0B1F33] transition-transform hover:scale-[1.01] active:scale-[0.99] whitespace-nowrap shrink-0"
+              >
+                <Mic className="h-4 w-4" aria-hidden="true" />
+                <span>{t.talkToSentinel}</span>
+              </Link>
+              <Link
+                to="/scam-detection"
+                className="inline-flex h-11 items-center gap-1.5 rounded-xl border border-white/20 bg-white/5 px-4 text-sm font-medium text-white backdrop-blur-sm transition-colors hover:bg-white/12 whitespace-nowrap shrink-0"
+              >
+                <span>{t.analyzeMessage}</span>
+                <ArrowRight className="h-4 w-4" aria-hidden="true" />
+              </Link>
             </div>
           </div>
-          <Link
-            to="/assistant"
-            className="inline-flex h-9 items-center gap-2 rounded-lg bg-[#00BAF2] px-4 text-xs font-semibold text-[#102A43] transition-colors hover:bg-[#33C8F5] whitespace-nowrap shrink-0"
-          >
-            <span>Open Assistant</span>
-            <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
-          </Link>
-        </div>
 
-        <div className="grid grid-cols-2 divide-y divide-[#E5EAF0] sm:grid-cols-4 sm:divide-x sm:divide-y-0">
-          <Link
-            to="/scam-detection"
-            className="group block px-6 py-5 transition-colors hover:bg-[#F5F8FC]"
-          >
-            <p className="text-xs font-medium text-[#64748B]">Suspicious messages detected</p>
-            <p className="mt-1.5 font-mono text-2xl font-bold text-[#E5484D] tabular-nums">
+          <div className="flex justify-center lg:col-span-5 lg:justify-end">
+            <ProtectionNetworkVisual />
+          </div>
+        </div>
+      </section>
+
+      {/* Compact Data-Driven Metrics Strip (No 4 oversized generic boxes) */}
+      <section aria-label="Financial safety insights" className="border-y border-[#E4EBF2] bg-white">
+        <div className="grid grid-cols-2 divide-y divide-[#E4EBF2] sm:grid-cols-4 sm:divide-x sm:divide-y-0">
+          <Link to="/scam-detection" className="group block px-5 py-4 transition-colors hover:bg-[#F4F8FC]">
+            <p className="text-xs text-[#66788A]">Suspicious messages</p>
+            <p className="mt-1 font-mono text-2xl font-bold text-[#DF4D54] tabular-nums">
               {metrics.suspiciousMessagesCount}
             </p>
-            <p className="mt-1 text-[11px] text-[#64748B] group-hover:text-[#0099CC]">
-              Review scanned alerts →
+            <p className="mt-0.5 text-[11px] text-[#66788A] group-hover:text-[#0095C4]">
+              {demoMode ? 'Includes simulated' : 'Analyzed live'} →
             </p>
           </Link>
 
-          <Link
-            to="/payee-verification"
-            className="group block px-6 py-5 transition-colors hover:bg-[#F5F8FC]"
-          >
-            <p className="text-xs font-medium text-[#64748B]">Risky payments flagged</p>
-            <p className="mt-1.5 font-mono text-2xl font-bold text-[#B45309] tabular-nums">
+          <Link to="/payee-verification" className="group block px-5 py-4 transition-colors hover:bg-[#F4F8FC]">
+            <p className="text-xs text-[#66788A]">High-risk attempts</p>
+            <p className="mt-1 font-mono text-2xl font-bold text-[#B45309] tabular-nums">
               {metrics.riskyPaymentsCount}
             </p>
-            <p className="mt-1 text-[11px] text-[#64748B] group-hover:text-[#0099CC]">
-              Verify recipients →
+            <p className="mt-0.5 text-[11px] text-[#66788A] group-hover:text-[#0095C4]">
+              {metrics.communityReportsCount} reports linked →
             </p>
           </Link>
 
-          <Link
-            to="/complaints"
-            className="group block px-6 py-5 transition-colors hover:bg-[#F5F8FC]"
-          >
-            <p className="text-xs font-medium text-[#64748B]">Complaints active</p>
-            <p className="mt-1.5 font-mono text-2xl font-bold text-[#102A43] tabular-nums">
+          <Link to="/complaints" className="group block px-5 py-4 transition-colors hover:bg-[#F4F8FC]">
+            <p className="text-xs text-[#66788A]">Active complaints</p>
+            <p className="mt-1 font-mono text-2xl font-bold text-[#102A43] tabular-nums">
               {metrics.activeComplaintsCount}
             </p>
-            <p className="mt-1 text-[11px] text-[#64748B] group-hover:text-[#0099CC]">
-              Open live tracker →
+            <p className="mt-0.5 text-[11px] text-[#66788A] group-hover:text-[#0095C4]">
+              Track timeline →
             </p>
           </Link>
 
-          <Link
-            to="/transactions"
-            className="group block px-6 py-5 transition-colors hover:bg-[#F5F8FC]"
-          >
-            <p className="text-xs font-medium text-[#64748B]">Transactions monitored</p>
-            <p className="mt-1.5 font-mono text-2xl font-bold text-[#16A36A] tabular-nums">
+          <Link to="/transactions" className="group block px-5 py-4 transition-colors hover:bg-[#F4F8FC]">
+            <p className="text-xs text-[#66788A]">Transactions monitored</p>
+            <p className="mt-1 font-mono text-2xl font-bold text-[#159B70] tabular-nums">
               {metrics.monitoredTransactionsCount}
             </p>
-            <p className="mt-1 text-[11px] text-[#64748B] group-hover:text-[#0099CC]">
-              View history →
+            <p className="mt-0.5 text-[11px] text-[#66788A] group-hover:text-[#0095C4]">
+              Manual or CSV →
             </p>
           </Link>
         </div>
       </section>
 
-      {/* Prominent Conversational CTA */}
-      <section className="rounded-xl border border-[#E5EAF0] bg-white p-6">
-        <div className="flex flex-wrap items-baseline justify-between gap-2">
+      {/* Conversational Assistant Preview */}
+      <section className="rounded-2xl border border-[#E4EBF2] bg-white p-6">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <h2 className="text-base font-semibold text-[#102A43]">
-              Need help with something?
-            </h2>
-            <p className="mt-0.5 text-xs text-[#64748B]">
-              Speak or type in Hindi, Hinglish, Marathi, or English.
+            <h2 className="text-base font-semibold text-[#102A43]">{t.askTitle}</h2>
+            <p className="mt-0.5 text-xs text-[#66788A]">
+              {getLanguageLabel(settings.language)}
+              {!settings.autoDetectLanguage ? ' · Locked' : ' · Auto-detect'}
             </p>
           </div>
-          <span className="text-[11px] text-[#64748B]">
-            Simulated local prototype · No real account access
-          </span>
+          <Link to="/assistant" className="text-xs font-semibold text-[#0095C4] hover:underline">
+            Open voice cockpit
+          </Link>
         </div>
 
         <form onSubmit={handleAskSubmit} className="mt-4 flex items-center gap-2.5">
           <button
             type="button"
             onClick={handleVoiceLaunch}
-            aria-label="Speak with Sentinel"
-            title="Start voice input in Sentinel Assistant"
-            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border border-[#E5EAF0] bg-[#F5F8FC] text-[#102A43] transition-colors hover:border-[#00BAF2] hover:bg-[#00BAF2]/10 hover:text-[#0099CC]"
+            aria-label="Start voice conversation with Sentinel"
+            className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl border border-[#E4EBF2] bg-[#F4F8FC] text-[#102A43] transition-colors hover:border-[#00BAF2] hover:bg-[#00BAF2]/10 hover:text-[#0095C4]"
           >
             <Mic className="h-5 w-5" aria-hidden="true" />
           </button>
-
           <input
             type="text"
             value={prompt}
             onChange={(e) => setPrompt(e.target.value)}
-            placeholder="Ask Sentinel anything about your money..."
-            aria-label="Ask Sentinel anything about your money"
-            className="h-11 flex-1 rounded-lg border border-[#E5EAF0] bg-[#F5F8FC] px-4 text-sm text-[#172B4D] placeholder:text-[#64748B] focus:border-[#00BAF2] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#00BAF2]/20"
+            placeholder={t.askPlaceholder}
+            aria-label={t.askPlaceholder}
+            className="h-12 flex-1 rounded-xl border border-[#E4EBF2] bg-[#F4F8FC] px-4 text-sm text-[#142C43] placeholder:text-[#66788A] focus:border-[#00BAF2] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#00BAF2]/20"
           />
-
           <button
             type="submit"
-            className="inline-flex h-11 items-center gap-2 rounded-lg bg-[#00BAF2] px-5 text-sm font-semibold text-[#102A43] transition-colors hover:bg-[#00a6d9] whitespace-nowrap shrink-0"
+            className="inline-flex h-12 items-center gap-2 rounded-xl bg-[#0B1F33] px-5 text-sm font-semibold text-white transition-colors hover:bg-[#193b5c] whitespace-nowrap shrink-0"
           >
             <Send className="h-4 w-4" aria-hidden="true" />
-            <span>Ask</span>
+            <span>{t.askButton}</span>
           </button>
         </form>
 
-        {/* Quick Actions */}
-        <div className="mt-5 grid grid-cols-1 gap-3 border-t border-[#E5EAF0] pt-5 md:grid-cols-3">
-          <Link
-            to="/scam-detection"
-            className="group flex items-start gap-3 rounded-lg border border-[#E5EAF0] bg-[#F5F8FC]/60 p-4 transition-colors hover:border-[#00BAF2] hover:bg-white"
-          >
-            <ScanSearch className="mt-0.5 h-5 w-5 shrink-0 text-[#0099CC]" aria-hidden="true" />
-            <div>
-              <p className="text-sm font-semibold text-[#102A43] group-hover:text-[#0099CC]">
-                Check a suspicious message
-              </p>
-              <p className="mt-0.5 text-xs text-[#64748B]">
-                Paste SMS, WhatsApp, or call details for instant heuristic analysis.
-              </p>
-            </div>
-          </Link>
-
-          <Link
-            to="/payee-verification"
-            className="group flex items-start gap-3 rounded-lg border border-[#E5EAF0] bg-[#F5F8FC]/60 p-4 transition-colors hover:border-[#00BAF2] hover:bg-white"
-          >
-            <UserCheck className="mt-0.5 h-5 w-5 shrink-0 text-[#0099CC]" aria-hidden="true" />
-            <div>
-              <p className="text-sm font-semibold text-[#102A43] group-hover:text-[#0099CC]">
-                Verify a payment recipient
-              </p>
-              <p className="mt-0.5 text-xs text-[#64748B]">
-                Check history, verification tier, and unusual transfer amounts.
-              </p>
-            </div>
-          </Link>
-
-          <Link
-            to="/complaints"
-            className="group flex items-start gap-3 rounded-lg border border-[#E5EAF0] bg-[#F5F8FC]/60 p-4 transition-colors hover:border-[#00BAF2] hover:bg-white"
-          >
-            <FileWarning className="mt-0.5 h-5 w-5 shrink-0 text-[#0099CC]" aria-hidden="true" />
-            <div>
-              <p className="text-sm font-semibold text-[#102A43] group-hover:text-[#0099CC]">
-                Report a transaction problem
-              </p>
-              <p className="mt-0.5 text-xs text-[#64748B]">
-                Register a complaint ID and follow Received → Under Review → Resolved.
-              </p>
-            </div>
-          </Link>
+        <div className="mt-4 flex flex-wrap gap-2">
+          {t.suggestedQuestions.map((q) => (
+            <button
+              key={q}
+              type="button"
+              onClick={() => handleSuggestionClick(q)}
+              className="rounded-lg border border-[#E4EBF2] bg-[#F4F8FC] px-3 py-1.5 text-xs font-medium text-[#142C43] transition-colors hover:border-[#00BAF2] hover:bg-white hover:text-[#0095C4]"
+            >
+              {q}
+            </button>
+          ))}
         </div>
       </section>
 
-      {/* Bottom Split: Recent Activity Timeline & High-Attention Summary */}
+      {/* Activity Timeline + Fraud Insight Chart */}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-        <section className="rounded-xl border border-[#E5EAF0] bg-white lg:col-span-8">
-          <div className="flex items-center justify-between border-b border-[#E5EAF0] px-6 py-4">
-            <h2 className="text-sm font-semibold text-[#102A43]">Recent security activity</h2>
-            <Link to="/transactions" className="text-xs font-medium text-[#0099CC] hover:underline">
+        <section className="rounded-xl border border-[#E4EBF2] bg-white lg:col-span-7">
+          <div className="flex items-center justify-between border-b border-[#E4EBF2] px-6 py-4">
+            <h2 className="text-sm font-semibold text-[#102A43]">Recent activity</h2>
+            <Link to="/transactions" className="text-xs font-medium text-[#0095C4] hover:underline">
               View all transactions
             </Link>
           </div>
-          <ul className="divide-y divide-[#E5EAF0]">
-            {activityItems.map((item) => (
-              <li key={item.id}>
-                <Link
-                  to={item.route}
-                  className="flex items-center justify-between gap-4 px-6 py-4 transition-colors hover:bg-[#F5F8FC]"
-                >
-                  <div className="flex min-w-0 items-start gap-3">
-                    <div
-                      className={`mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ${toneBar[item.tone]}`}
-                    >
-                      {item.tone === 'danger' ? (
-                        <AlertTriangle className="h-4 w-4" aria-hidden="true" />
-                      ) : item.tone === 'warning' ? (
-                        <ClipboardList className="h-4 w-4" aria-hidden="true" />
-                      ) : (
-                        <ShieldCheck className="h-4 w-4" aria-hidden="true" />
-                      )}
-                    </div>
+          {activityItems.length === 0 ? (
+            <div className="px-6 py-12 text-center">
+              <p className="text-sm font-semibold text-[#102A43]">No activity recorded yet</p>
+              <p className="mt-1 max-w-md mx-auto text-xs leading-relaxed text-[#66788A]">
+                Scan a suspicious message, verify a UPI payee, log a transaction, or enable Demo Mode to walk through sample scenarios.
+              </p>
+            </div>
+          ) : (
+            <ul className="divide-y divide-[#E4EBF2]">
+              {activityItems.map((item) => (
+                <li key={item.id}>
+                  <Link
+                    to={item.route}
+                    className="flex items-start justify-between gap-4 px-6 py-4 transition-colors hover:bg-[#F4F8FC]"
+                  >
                     <div className="min-w-0">
-                      <p className="truncate text-sm font-semibold text-[#172B4D]">
-                        {item.title}
-                      </p>
-                      <p className="mt-0.5 truncate text-xs text-[#64748B]">
-                        {item.subtitle}
-                      </p>
-                      <p className="mt-1 font-mono text-[11px] text-[#64748B] tabular-nums">
+                      <p className="truncate text-sm font-semibold text-[#142C43]">{item.title}</p>
+                      <p className="mt-0.5 truncate text-xs text-[#66788A]">{item.subtitle}</p>
+                      <p className="mt-1 font-mono text-[11px] text-[#66788A] tabular-nums">
                         {item.timestamp}
                       </p>
                     </div>
-                  </div>
-                  <span
-                    className={`rounded px-2 py-0.5 font-mono text-[11px] font-semibold whitespace-nowrap shrink-0 tabular-nums ${toneBar[item.tone]}`}
-                  >
-                    {item.badgeText}
-                  </span>
-                </Link>
-              </li>
-            ))}
-          </ul>
+                    <span className={`shrink-0 text-xs font-semibold tabular-nums ${item.toneColor}`}>
+                      {item.statusText}
+                    </span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          )}
         </section>
 
-        <section className="flex flex-col justify-between rounded-xl border border-[#E5EAF0] bg-white p-6 lg:col-span-4">
+        <section className="flex flex-col gap-5 rounded-xl border border-[#E4EBF2] bg-white p-6 lg:col-span-5">
           <div>
-            <h2 className="text-sm font-semibold text-[#102A43]">Recent flagged transfers</h2>
-            <p className="mt-0.5 text-xs text-[#64748B]">
-              Derived from simulated transaction history
+            <h2 className="text-sm font-semibold text-[#102A43]">Risk distribution</h2>
+            <p className="mt-0.5 text-xs text-[#66788A]">
+              {demoMode ? 'Includes simulated demo records' : 'Derived from your live scans & transactions'}
             </p>
+          </div>
 
-            <div className="mt-4 divide-y divide-[#E5EAF0]">
-              {transactions
-                .filter((t) => t.status === 'Flagged')
-                .map((tx) => (
-                  <Link
-                    key={tx.id}
-                    to="/transactions"
-                    className="block py-3.5 transition-colors first:pt-1 hover:opacity-80"
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-sm font-semibold text-[#172B4D]">
-                        {tx.recipient}
-                      </span>
-                      <span className="font-mono text-sm font-semibold text-[#102A43] tabular-nums">
-                        {formatINR(tx.amount)}
-                      </span>
-                    </div>
-                    <div className="mt-1.5 flex items-center justify-between gap-2">
-                      <RiskLabel category={tx.riskCategory} score={tx.riskScore} />
-                      <span className="font-mono text-[11px] text-[#64748B] tabular-nums">
-                        {tx.date}
-                      </span>
-                    </div>
-                  </Link>
-                ))}
+          {totalInsightPoints === 0 ? (
+            <div className="flex flex-1 items-center justify-center rounded-lg bg-[#F4F8FC] px-4 py-10 text-center text-xs text-[#66788A]">
+              Not enough data yet. Run a scan or add transactions to view your risk breakdown.
             </div>
-          </div>
+          ) : (
+            <div className="h-[190px] w-full">
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={riskChartData} margin={{ top: 8, right: 8, left: -24, bottom: 0 }}>
+                  <XAxis
+                    dataKey="label"
+                    tick={{ fill: '#66788A', fontSize: 12 }}
+                    axisLine={{ stroke: '#E4EBF2' }}
+                    tickLine={false}
+                  />
+                  <YAxis
+                    allowDecimals={false}
+                    tick={{ fill: '#66788A', fontSize: 11 }}
+                    axisLine={false}
+                    tickLine={false}
+                  />
+                  <Tooltip
+                    cursor={{ fill: '#F4F8FC' }}
+                    contentStyle={{
+                      borderRadius: 8,
+                      borderColor: '#E4EBF2',
+                      fontSize: 12,
+                    }}
+                  />
+                  <Bar dataKey="count" radius={[6, 6, 0, 0]} maxBarSize={48}>
+                    {riskChartData.map((entry) => (
+                      <Cell key={entry.label} fill={entry.color} />
+                    ))}
+                  </Bar>
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+          )}
 
-          <div className="mt-5 rounded-lg border border-[#E5EAF0] bg-[#F5F8FC] p-3.5 text-xs leading-relaxed text-[#64748B]">
-            <span className="font-semibold text-[#102A43]">Emergency fraud help:</span> For unauthorized transactions, contact your bank immediately and call{' '}
-            <span className="font-mono font-semibold text-[#102A43]">1930</span> (National Cybercrime Helpline).
-          </div>
+          <TrustNetworkGraphic reportCount={communityReports.length} />
+
+          <p className="text-xs leading-relaxed text-[#66788A]">
+            Emergency fraud helpline: contact your bank immediately and dial{' '}
+            <span className="font-mono font-semibold text-[#102A43]">1930</span>.
+          </p>
         </section>
       </div>
-    </div>
+    </motion.div>
   );
 }

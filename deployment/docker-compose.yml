@@ -1,0 +1,15 @@
+services:
+  sentinel-slm:
+    build:
+      context: ..
+      dockerfile: deployment/Dockerfile
+    ports:
+      - "8000:8000"
+    environment:
+      SENTINEL_BASE_MODEL: "Qwen/Qwen3-4B"
+      SENTINEL_SLM_ADAPTER: "/app/checkpoints/sentinel-slm-lora/best"
+      SENTINEL_SLM_API_KEY: "${SENTINEL_SLM_API_KEY:-}"
+      SENTINEL_LOG_RAW_MESSAGES: "false"
+    volumes:
+      - ../checkpoints:/app/checkpoints:ro
+    restart: unless-stopped

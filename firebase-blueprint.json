@@ -1,0 +1,281 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private user settings and preferences stored strictly under the authenticated owner UID.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "email": { "type": "string", "format": "email", "maxLength": 200 },
+        "language": { "type": "string", "enum": ["hinglish", "hindi", "marathi", "english"] },
+        "voiceResponseEnabled": { "type": "boolean" },
+        "speechSpeed": { "type": "number" },
+        "scamAlerts": { "type": "boolean" },
+        "riskyPayments": { "type": "boolean" },
+        "complaintUpdates": { "type": "boolean" },
+        "typicalSpend": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "displayName",
+        "email",
+        "language",
+        "voiceResponseEnabled",
+        "speechSpeed",
+        "scamAlerts",
+        "riskyPayments",
+        "complaintUpdates",
+        "typicalSpend",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ScamScan": {
+      "title": "ScamScan",
+      "description": "Live AI-analyzed SMS, WhatsApp, phone call, or spoken scam check owned by a user.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "channel": { "type": "string", "enum": ["SMS", "WhatsApp", "Phone Call", "Voice"] },
+        "text": { "type": "string", "minLength": 1, "maxLength": 2000 },
+        "score": { "type": "number" },
+        "level": { "type": "string", "enum": ["safe", "risky"] },
+        "category": { "type": "string", "enum": ["Low", "Medium", "High"] },
+        "headline": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "reasons": { "type": "array" },
+        "recommendation": { "type": "string", "minLength": 1, "maxLength": 1200 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "channel",
+        "text",
+        "score",
+        "level",
+        "category",
+        "headline",
+        "reasons",
+        "recommendation",
+        "createdAt"
+      ]
+    },
+    "PayeeCheck": {
+      "title": "PayeeCheck",
+      "description": "Live payee risk evaluation recorded by an authenticated user.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "recipientName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "upiId": { "type": "string", "maxLength": 120 },
+        "amount": { "type": "number" },
+        "score": { "type": "number" },
+        "level": { "type": "string", "enum": ["safe", "risky"] },
+        "category": { "type": "string", "enum": ["Low", "Medium", "High"] },
+        "verificationTier": {
+          "type": "string",
+          "enum": [
+            "Verified identity",
+            "Known recipient",
+            "Previously used recipient",
+            "Unverified recipient"
+          ]
+        },
+        "communityReportCount": { "type": "number" },
+        "reasons": { "type": "array" },
+        "recommendation": { "type": "string", "minLength": 1, "maxLength": 1200 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "recipientName",
+        "upiId",
+        "amount",
+        "score",
+        "level",
+        "category",
+        "verificationTier",
+        "communityReportCount",
+        "reasons",
+        "recommendation",
+        "createdAt"
+      ]
+    },
+    "PayeeReport": {
+      "title": "PayeeReport",
+      "description": "Crowdsourced suspicious UPI/payee signal containing no reporter PII.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "upiIdNormalized": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "recipientName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "category": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "reason": { "type": "string", "minLength": 5, "maxLength": 600 },
+        "isPublicSignal": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "upiIdNormalized",
+        "recipientName",
+        "category",
+        "reason",
+        "isPublicSignal",
+        "createdAt"
+      ]
+    },
+    "Complaint": {
+      "title": "Complaint",
+      "description": "Grievance record owned by the filing user with server-enforced timeline lifecycle.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "referenceCode": { "type": "string", "minLength": 4, "maxLength": 24, "pattern": "^CMP[0-9]{4,8}$" },
+        "category": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "description": { "type": "string", "minLength": 5, "maxLength": 2000 },
+        "amount": { "type": "number" },
+        "hasAmount": { "type": "boolean" },
+        "transactionId": { "type": "string", "maxLength": 64 },
+        "recipient": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "status": { "type": "string", "enum": ["Received", "Under Review", "Resolved"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "referenceCode",
+        "category",
+        "description",
+        "amount",
+        "hasAmount",
+        "transactionId",
+        "recipient",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ComplaintEvent": {
+      "title": "ComplaintEvent",
+      "description": "Immutable timeline event belonging to a parent Complaint document.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "status": { "type": "string", "enum": ["Received", "Under Review", "Resolved"] },
+        "note": { "type": "string", "minLength": 2, "maxLength": 600 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "status", "note", "createdAt"]
+    },
+    "Transaction": {
+      "title": "Transaction",
+      "description": "User-logged or CSV-imported payment entry monitored by Sentinel.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "referenceId": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "recipient": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "upiId": { "type": "string", "maxLength": 120 },
+        "amount": { "type": "number" },
+        "txDate": { "type": "string", "minLength": 4, "maxLength": 32 },
+        "type": { "type": "string", "enum": ["UPI", "Merchant QR", "Bill Pay", "Bank Transfer"] },
+        "status": { "type": "string", "enum": ["Completed", "Pending", "Failed", "Flagged"] },
+        "riskCategory": { "type": "string", "enum": ["Low", "Medium", "High"] },
+        "riskScore": { "type": "number" },
+        "riskReasons": { "type": "array" },
+        "source": { "type": "string", "enum": ["manual", "csv"] },
+        "note": { "type": "string", "maxLength": 400 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "referenceId",
+        "recipient",
+        "upiId",
+        "amount",
+        "txDate",
+        "type",
+        "status",
+        "riskCategory",
+        "riskScore",
+        "riskReasons",
+        "source",
+        "note",
+        "createdAt"
+      ]
+    },
+    "AssistantMessage": {
+      "title": "AssistantMessage",
+      "description": "Persistent Sentinel Assistant message owned by the signed-in user.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "role": { "type": "string", "enum": ["user", "assistant"] },
+        "text": { "type": "string", "minLength": 1, "maxLength": 3000 },
+        "intent": { "type": "string", "enum": ["scam", "payee", "complaint_draft", "complaint_created", "complaint_status", "general"] },
+        "viaVoice": { "type": "boolean" },
+        "language": { "type": "string", "enum": ["hinglish", "hindi", "marathi", "english"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "hasRisk": { "type": "boolean" },
+        "riskScore": { "type": "number" },
+        "riskCategory": { "type": "string", "enum": ["Low", "Medium", "High"] },
+        "riskHeadline": { "type": "string", "maxLength": 200 },
+        "riskReasons": { "type": "array" },
+        "riskRecommendation": { "type": "string", "maxLength": 1200 },
+        "complaintRef": { "type": "string", "maxLength": 32 }
+      },
+      "required": [
+        "ownerId",
+        "role",
+        "text",
+        "intent",
+        "viaVoice",
+        "language",
+        "createdAt",
+        "hasRisk",
+        "riskScore",
+        "riskCategory",
+        "riskHeadline",
+        "riskReasons",
+        "riskRecommendation",
+        "complaintRef"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private user profile and preferences scoped strictly to the authenticated user."
+    },
+    "/scamScans/{scanId}": {
+      "schema": { "$ref": "#/entities/ScamScan" },
+      "description": "User's live AI-powered scam detection scan history."
+    },
+    "/payeeChecks/{checkId}": {
+      "schema": { "$ref": "#/entities/PayeeCheck" },
+      "description": "User's live payee verification check history."
+    },
+    "/payeeReports/{reportId}": {
+      "schema": { "$ref": "#/entities/PayeeReport" },
+      "description": "Crowdsourced suspicious UPI/payee signals with zero reporter PII."
+    },
+    "/complaints/{complaintId}": {
+      "schema": { "$ref": "#/entities/Complaint" },
+      "description": "User-filed grievances with real-time status tracking."
+    },
+    "/complaints/{complaintId}/events/{eventId}": {
+      "schema": { "$ref": "#/entities/ComplaintEvent" },
+      "description": "Immutable timeline events under a complaint document."
+    },
+    "/transactions/{txId}": {
+      "schema": { "$ref": "#/entities/Transaction" },
+      "description": "User-entered or CSV-imported transactions monitored by Sentinel."
+    },
+    "/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/AssistantMessage" },
+      "description": "Persistent conversation messages for the signed-in user."
+    }
+  }
+}

@@ -1,556 +1,581 @@
 import { useEffect, useState } from 'react';
 import { useLocation } from 'react-router-dom';
+import { motion } from 'framer-motion';
 import {
   ArrowRight,
   CheckCircle2,
+  ClipboardList,
   Clock,
-  FilePlus2,
+  Loader2,
+  Lock,
   PhoneCall,
-  Search,
+  Plus,
+  ShieldCheck,
   X,
 } from 'lucide-react';
 import { useSentinel } from '../context/SentinelContext';
-import { COMPLAINT_CATEGORIES } from '../services/complaintService';
-import type { ComplaintStatus } from '../types';
+import type { ComplaintHistoryItem, ComplaintStatus } from '../types';
+import { COMPLAINT_CATEGORIES } from '../utils/constants';
 import { formatINR } from '../utils/format';
 
-const STAGES: ComplaintStatus[] = ['Received', 'Under Review', 'Resolved'];
+const STEPS: ComplaintStatus[] = ['Received', 'Under Review', 'Resolved'];
 
-const STATUS_STYLE: Record<ComplaintStatus, string> = {
-  Received: 'text-[#0099CC]',
-  'Under Review': 'text-[#B45309]',
-  Resolved: 'text-[#16A36A]',
+const STEP_DESCRIPTIONS: Record<ComplaintStatus, string> = {
+  Received: 'Logged with unique reference ID',
+  'Under Review': 'Evidence & UTR verification in progress',
+  Resolved: 'Closed and locked on audit trail',
 };
 
+interface ComplaintPrefill {
+  category?: string;
+  description?: string;
+  amount?: number | null;
+  transactionId?: string;
+  recipient?: string;
+}
+
 export function ComplaintsPage() {
-  const { complaints, createComplaint, advanceComplaint } = useSentinel();
+  const { complaints, createComplaint, advanceComplaint, loadComplaintEvents } = useSentinel();
   const location = useLocation();
-  const routePrefill = (location.state as {
-    prefill?: { transactionId?: string; amount?: number; recipient?: string; description?: string; category?: string };
-  } | null)?.prefill;
+  const prefill = (location.state as { prefill?: ComplaintPrefill } | null)?.prefill;
 
-  const [selectedId, setSelectedId] = useState<string | null>(() => complaints[0]?.id ?? null);
-  const [filterStatus, setFilterStatus] = useState<'All' | ComplaintStatus>('All');
-  const [query, setQuery] = useState('');
-  const [modalOpen, setModalOpen] = useState(Boolean(routePrefill));
+  const [selectedId, setSelectedId] = useState<string | null>(complaints[0]?.id ?? null);
+  const [events, setEvents] = useState<ComplaintHistoryItem[]>([]);
+  const [loadingEvents, setLoadingEvents] = useState(false);
+  const [advancing, setAdvancing] = useState(false);
 
-  // New complaint form state
-  const [category, setCategory] = useState(routePrefill?.category ?? COMPLAINT_CATEGORIES[0]);
-  const [amount, setAmount] = useState(routePrefill?.amount ? String(routePrefill.amount) : '');
-  const [txId, setTxId] = useState(routePrefill?.transactionId ?? '');
-  const [recipient, setRecipient] = useState(routePrefill?.recipient ?? '');
-  const [description, setDescription] = useState(routePrefill?.description ?? '');
-  const [step, setStep] = useState<'form' | 'confirm'>('form');
+  // New complaint form
+  const [showNewForm, setShowNewForm] = useState(Boolean(prefill));
+  const [category, setCategory] = useState(prefill?.category || COMPLAINT_CATEGORIES[0]);
+  const [transactionId, setTransactionId] = useState(prefill?.transactionId || '');
+  const [recipient, setRecipient] = useState(prefill?.recipient || '');
+  const [amount, setAmount] = useState(prefill?.amount ? String(prefill.amount) : '');
+  const [description, setDescription] = useState(prefill?.description || '');
+  const [submitting, setSubmitting] = useState(false);
+  const [formError, setFormError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (routePrefill) {
-      setCategory(routePrefill.category ?? COMPLAINT_CATEGORIES[0]);
-      setAmount(routePrefill.amount ? String(routePrefill.amount) : '');
-      setTxId(routePrefill.transactionId ?? '');
-      setRecipient(routePrefill.recipient ?? '');
-      setDescription(routePrefill.description ?? '');
-      setStep('form');
-      setModalOpen(true);
+    if (!selectedId && complaints.length > 0) {
+      setSelectedId(complaints[0].id);
+    } else if (selectedId && complaints.length > 0 && !complaints.some((c) => c.id === selectedId)) {
+      setSelectedId(complaints[0].id);
     }
-  }, [routePrefill]);
+  }, [complaints, selectedId]);
 
-  const filtered = complaints.filter((c) => {
-    const matchesStatus = filterStatus === 'All' || c.status === filterStatus;
-    const q = query.trim().toLowerCase();
-    const matchesQuery =
-      !q ||
-      c.id.toLowerCase().includes(q) ||
-      c.category.toLowerCase().includes(q) ||
-      c.recipient.toLowerCase().includes(q) ||
-      (c.transactionId?.toLowerCase().includes(q) ?? false);
-    return matchesStatus && matchesQuery;
-  });
+  const active = complaints.find((c) => c.id === selectedId) ?? complaints[0] ?? null;
+  const isDemoRecord = active?.ownerId === 'demo';
 
-  const active =
-    filtered.find((c) => c.id === selectedId) ??
-    complaints.find((c) => c.id === selectedId) ??
-    filtered[0] ??
-    null;
+  useEffect(() => {
+    if (!active) {
+      setEvents([]);
+      return;
+    }
+    if (active.ownerId === 'demo') {
+      setLoadingEvents(false);
+      setEvents(active.events);
+      return;
+    }
+    let cancelled = false;
+    setLoadingEvents(true);
+    void loadComplaintEvents(active.id)
+      .then((list) => {
+        if (!cancelled) setEvents(list);
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingEvents(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [active?.id, active?.ownerId, active?.status, active?.events, loadComplaintEvents]);
 
-  const activeStageIndex = active ? STAGES.indexOf(active.status) : -1;
+  const handleCreate = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setFormError(null);
+    if (!description.trim()) {
+      setFormError('Please describe the payment or fraud issue.');
+      return;
+    }
+    const numericAmt = amount.trim() ? Number(amount.replace(/[₹,\s]/g, '')) : null;
+    if (numericAmt !== null && (!Number.isFinite(numericAmt) || numericAmt <= 0)) {
+      setFormError('Enter a valid amount or leave it blank.');
+      return;
+    }
 
-  const resetModal = () => {
-    setStep('form');
-    setCategory(COMPLAINT_CATEGORIES[0]);
-    setAmount('');
-    setTxId('');
-    setRecipient('');
-    setDescription('');
-    setModalOpen(false);
+    setSubmitting(true);
+    try {
+      const created = await createComplaint({
+        category,
+        description: description.trim(),
+        amount: numericAmt,
+        transactionId: transactionId.trim(),
+        recipient: recipient.trim(),
+      });
+      setSelectedId(created.id);
+      setShowNewForm(false);
+      setTransactionId('');
+      setRecipient('');
+      setAmount('');
+      setDescription('');
+    } catch (error) {
+      setFormError(error instanceof Error ? error.message : 'Unable to register complaint.');
+    } finally {
+      setSubmitting(false);
+    }
   };
 
-  const handleConfirmRegister = () => {
-    const numAmt = amount.trim() ? Number(amount) : null;
-    const created = createComplaint({
-      category,
-      description: description.trim(),
-      amount: numAmt && Number.isFinite(numAmt) && numAmt > 0 ? numAmt : null,
-      transactionId: txId.trim() || null,
-      recipient: recipient.trim() || 'Reported Merchant / Payee',
-    });
-    setSelectedId(created.id);
-    resetModal();
+  const handleAdvance = async () => {
+    if (!active || active.status === 'Resolved') return;
+    setAdvancing(true);
+    try {
+      await advanceComplaint(active.id);
+    } finally {
+      setAdvancing(false);
+    }
   };
+
+  const statusTextColor = (status: ComplaintStatus) => {
+    if (status === 'Resolved') return 'text-[#159B70]';
+    if (status === 'Under Review') return 'text-[#B45309]';
+    return 'text-[#0077A3]';
+  };
+
+  const activeStepIndex = active ? STEPS.indexOf(active.status) : -1;
+  const progressPercent = activeStepIndex <= 0 ? 0 : activeStepIndex === 1 ? 50 : 100;
 
   return (
     <div className="space-y-6 animate-fade-in">
-      <div className="flex flex-wrap items-end justify-between gap-4">
+      <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-[#102A43]">
             Complaints &amp; Tracking
           </h1>
-          <p className="mt-0.5 text-sm text-[#64748B]">
-            Register transaction disputes and track status history persisted in LocalStorage.
+          <p className="mt-1 text-sm text-[#66788A]">
+            Register payment disputes and follow a forward-only three-step resolution timeline.
           </p>
         </div>
-
         <button
           type="button"
           onClick={() => {
-            setStep('form');
-            setModalOpen(true);
+            setFormError(null);
+            setShowNewForm((v) => !v);
           }}
-          className="inline-flex h-10 items-center gap-2 rounded-lg bg-[#00BAF2] px-4 text-sm font-semibold text-[#102A43] transition-colors hover:bg-[#00a6d9]"
+          className="inline-flex h-10 items-center gap-1.5 whitespace-nowrap shrink-0 rounded-lg bg-[#102A43] px-4 text-xs font-semibold text-white transition-colors hover:bg-[#193b5c]"
         >
-          <FilePlus2 className="h-4 w-4" aria-hidden="true" />
-          <span>Register complaint</span>
+          {showNewForm ? (
+            <X className="h-3.5 w-3.5" aria-hidden="true" />
+          ) : (
+            <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+          )}
+          <span>{showNewForm ? 'Close form' : 'New complaint'}</span>
         </button>
       </div>
 
-      {/* Prominent Official Cybercrime Helpline Banner */}
-      <div className="flex flex-wrap items-start justify-between gap-4 rounded-xl border border-[#E5484D]/30 bg-[#E5484D]/6 px-5 py-4">
-        <div className="flex items-start gap-3">
-          <PhoneCall className="mt-0.5 h-5 w-5 shrink-0 text-[#E5484D]" aria-hidden="true" />
-          <div>
-            <p className="text-sm font-semibold text-[#102A43]">
-              Unauthorized transaction or financial fraud?
-            </p>
-            <p className="mt-0.5 text-xs leading-relaxed text-[#64748B]">
-              Immediately contact your bank or payment provider to block compromised instruments, and report on India&apos;s official National Cybercrime Portal (<strong className="text-[#172B4D]">cybercrime.gov.in</strong>) or call <strong className="font-mono text-[#E5484D]">1930</strong>.
-            </p>
+      {/* Official Helpline Strip */}
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#00BAF2]/25 bg-[#00BAF2]/6 px-5 py-3.5">
+        <div className="flex items-center gap-3">
+          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-white text-[#0082B3] shadow-sm">
+            <PhoneCall className="h-4 w-4" aria-hidden="true" />
           </div>
-        </div>
-        <span className="font-mono text-xs font-semibold text-[#B91C1C]">
-          Prototype tracker only
-        </span>
-      </div>
-
-      {/* Filters */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-1 rounded-lg bg-white p-1 border border-[#E5EAF0]">
-          {(['All', 'Received', 'Under Review', 'Resolved'] as const).map((tab) => {
-            const count =
-              tab === 'All'
-                ? complaints.length
-                : complaints.filter((c) => c.status === tab).length;
-            return (
-              <button
-                key={tab}
-                type="button"
-                onClick={() => setFilterStatus(tab)}
-                className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap tabular-nums ${
-                  filterStatus === tab
-                    ? 'bg-[#102A43] text-white'
-                    : 'text-[#64748B] hover:text-[#172B4D]'
-                }`}
-              >
-                {tab} ({count})
-              </button>
-            );
-          })}
-        </div>
-
-        <div className="relative w-full sm:w-64">
-          <Search
-            className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-[#64748B]"
-            aria-hidden="true"
-          />
-          <input
-            type="text"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search ID, category, TXN..."
-            aria-label="Search complaints"
-            className="h-9 w-full rounded-lg border border-[#E5EAF0] bg-white pr-3 pl-9 text-xs text-[#172B4D] placeholder:text-[#64748B] focus:border-[#00BAF2] focus:outline-none"
-          />
+          <p className="text-xs leading-relaxed text-[#142C43]">
+            For active financial cyber fraud in India, immediately call the National Cyber Crime
+            Helpline{' '}
+            <span className="font-mono font-bold text-[#102A43] tabular-nums">1930</span> or file at{' '}
+            <span className="font-semibold text-[#0077A3]">cybercrime.gov.in</span> alongside your
+            bank dispute.
+          </p>
         </div>
       </div>
 
-      {/* Master-Detail View */}
-      <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-12">
-        <section className="overflow-hidden rounded-xl border border-[#E5EAF0] bg-white xl:col-span-5">
-          <div className="border-b border-[#E5EAF0] px-5 py-3.5">
-            <h2 className="text-sm font-semibold text-[#102A43]">Registered complaints</h2>
-          </div>
-
-          {filtered.length === 0 ? (
-            <div className="px-6 py-12 text-center">
-              <p className="text-sm font-medium text-[#172B4D]">No complaints match</p>
-              <p className="mt-1 text-xs text-[#64748B]">
-                Adjust filters or register a new grievance.
+      {/* Register new complaint form */}
+      {showNewForm && (
+        <motion.section
+          initial={{ opacity: 0, y: -6 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.2 }}
+          className="rounded-xl border border-[#E4EBF2] bg-white p-6"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <div>
+              <h2 className="text-sm font-semibold text-[#102A43]">Register a Payment Dispute</h2>
+              <p className="mt-0.5 text-xs text-[#66788A]">
+                Saved privately to your Sentinel record with a unique{' '}
+                <span className="font-mono text-[#142C43]">CMP####</span> reference.
               </p>
             </div>
-          ) : (
-            <ul className="divide-y divide-[#E5EAF0]">
-              {filtered.map((item) => (
-                <li key={item.id}>
-                  <button
-                    type="button"
-                    onClick={() => setSelectedId(item.id)}
-                    className={`block w-full px-5 py-4 text-left transition-colors ${
-                      active?.id === item.id ? 'bg-[#00BAF2]/8' : 'hover:bg-[#F5F8FC]'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="font-mono text-xs font-bold text-[#102A43] tabular-nums">
-                        {item.id}
-                      </span>
-                      <span className={`text-xs font-semibold ${STATUS_STYLE[item.status]}`}>
-                        {item.status}
-                      </span>
-                    </div>
-                    <p className="mt-1 text-sm font-semibold text-[#172B4D]">{item.category}</p>
-                    <p className="mt-0.5 text-xs text-[#64748B] tabular-nums">
-                      {[
-                        item.amount ? formatINR(item.amount) : null,
-                        item.transactionId,
-                        item.updatedAt,
-                      ]
-                        .filter(Boolean)
-                        .join(' · ')}
-                    </p>
-                  </button>
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
+          </div>
 
-        <section className="rounded-xl border border-[#E5EAF0] bg-white p-6 xl:col-span-7">
-          {!active ? (
-            <div className="py-16 text-center text-sm text-[#64748B]">
-              Select a complaint to inspect details and tracking timeline.
+          <form onSubmit={handleCreate} className="mt-5 grid grid-cols-1 gap-4 md:grid-cols-2">
+            <div>
+              <label htmlFor="cmp-cat" className="block text-xs font-semibold text-[#142C43]">
+                Category
+              </label>
+              <select
+                id="cmp-cat"
+                value={category}
+                onChange={(e) => setCategory(e.target.value)}
+                className="mt-1.5 h-10 w-full rounded-lg border border-[#E4EBF2] bg-[#F4F8FC] px-3 text-sm text-[#142C43] focus:border-[#00BAF2] focus:bg-white focus:outline-none"
+              >
+                {COMPLAINT_CATEGORIES.map((c) => (
+                  <option key={c} value={c}>
+                    {c}
+                  </option>
+                ))}
+              </select>
             </div>
-          ) : (
-            <div className="space-y-6">
-              <div className="flex flex-wrap items-start justify-between gap-4 border-b border-[#E5EAF0] pb-5">
-                <div>
-                  <p className="font-mono text-xs text-[#64748B] tabular-nums">
-                    {active.id}
-                    {active.transactionId ? ` · ${active.transactionId}` : ''}
-                  </p>
-                  <h2 className="mt-1 text-xl font-bold text-[#102A43]">{active.category}</h2>
-                  <p className="mt-0.5 text-xs text-[#64748B]">
-                    Recipient: {active.recipient} · Submitted {active.createdAt}
-                  </p>
-                </div>
 
-                <div className="text-right">
-                  <p className={`text-sm font-bold ${STATUS_STYLE[active.status]}`}>
-                    {active.status}
-                  </p>
-                  {active.amount !== null && (
-                    <p className="mt-1 font-mono text-lg font-bold text-[#102A43] tabular-nums">
-                      {formatINR(active.amount)}
-                    </p>
-                  )}
-                </div>
+            <div>
+              <label htmlFor="cmp-amt" className="block text-xs font-semibold text-[#142C43]">
+                Amount in INR (optional)
+              </label>
+              <input
+                id="cmp-amt"
+                type="number"
+                min={1}
+                value={amount}
+                onChange={(e) => setAmount(e.target.value)}
+                placeholder="e.g. 5000"
+                className="mt-1.5 h-10 w-full rounded-lg border border-[#E4EBF2] bg-[#F4F8FC] px-3 font-mono text-sm text-[#142C43] tabular-nums placeholder:font-sans placeholder:text-[#66788A] focus:border-[#00BAF2] focus:bg-white focus:outline-none"
+              />
+            </div>
+
+            <div>
+              <label htmlFor="cmp-txid" className="block text-xs font-semibold text-[#142C43]">
+                Transaction / UTR ID (optional)
+              </label>
+              <input
+                id="cmp-txid"
+                type="text"
+                value={transactionId}
+                onChange={(e) => setTransactionId(e.target.value)}
+                placeholder="e.g. UTR40982133"
+                maxLength={64}
+                className="mt-1.5 h-10 w-full rounded-lg border border-[#E4EBF2] bg-[#F4F8FC] px-3 font-mono text-sm text-[#142C43] placeholder:font-sans placeholder:text-[#66788A] focus:border-[#00BAF2] focus:bg-white focus:outline-none"
+              />
+            </div>
+
+            <div>
+              <label htmlFor="cmp-rec" className="block text-xs font-semibold text-[#142C43]">
+                Recipient / Merchant (optional)
+              </label>
+              <input
+                id="cmp-rec"
+                type="text"
+                value={recipient}
+                onChange={(e) => setRecipient(e.target.value)}
+                placeholder="e.g. Merchant name or UPI ID"
+                maxLength={120}
+                className="mt-1.5 h-10 w-full rounded-lg border border-[#E4EBF2] bg-[#F4F8FC] px-3 text-sm text-[#142C43] placeholder:text-[#66788A] focus:border-[#00BAF2] focus:bg-white focus:outline-none"
+              />
+            </div>
+
+            <div className="md:col-span-2">
+              <label htmlFor="cmp-desc" className="block text-xs font-semibold text-[#142C43]">
+                Describe what happened
+              </label>
+              <textarea
+                id="cmp-desc"
+                rows={3}
+                value={description}
+                onChange={(e) => setDescription(e.target.value)}
+                placeholder="Include when the payment happened and what was requested…"
+                maxLength={2000}
+                className="mt-1.5 w-full rounded-lg border border-[#E4EBF2] bg-[#F4F8FC] px-3 py-2.5 text-sm text-[#142C43] placeholder:text-[#66788A] focus:border-[#00BAF2] focus:bg-white focus:outline-none"
+                required
+              />
+            </div>
+
+            {formError && (
+              <div className="rounded-lg border border-[#DF4D54]/30 bg-[#DF4D54]/8 px-3.5 py-2.5 text-xs font-medium text-[#DF4D54] md:col-span-2">
+                {formError}
               </div>
+            )}
 
-              {/* 3-Step Visual Timeline */}
-              <div>
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <h3 className="text-sm font-semibold text-[#102A43]">Tracking timeline</h3>
-                  {active.status !== 'Resolved' && (
+            <div className="flex items-center justify-end gap-2 md:col-span-2">
+              <button
+                type="button"
+                onClick={() => setShowNewForm(false)}
+                className="h-9 rounded-lg border border-[#E4EBF2] px-4 text-xs font-semibold text-[#66788A] hover:bg-[#F4F8FC]"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={submitting}
+                className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#102A43] px-4 text-xs font-semibold text-white hover:bg-[#193b5c] disabled:opacity-60"
+              >
+                {submitting && <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />}
+                <span>Submit complaint</span>
+              </button>
+            </div>
+          </form>
+        </motion.section>
+      )}
+
+      {/* Main split workspace */}
+      {complaints.length === 0 ? (
+        <section className="flex flex-col items-center justify-center rounded-xl border border-[#E4EBF2] bg-white px-6 py-16 text-center">
+          <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-[#F4F8FC] text-[#00BAF2]">
+            <ClipboardList className="h-6 w-6" aria-hidden="true" />
+          </div>
+          <h2 className="mt-4 text-sm font-semibold text-[#102A43]">No complaints filed yet</h2>
+          <p className="mt-1.5 max-w-md text-xs leading-relaxed text-[#66788A]">
+            File a payment issue here or describe it naturally to Sentinel Assistant. Every complaint
+            receives a unique reference ID and forward-only resolution timeline.
+          </p>
+          <button
+            type="button"
+            onClick={() => setShowNewForm(true)}
+            className="mt-5 inline-flex h-10 items-center gap-1.5 rounded-lg bg-[#102A43] px-4 text-xs font-semibold text-white hover:bg-[#193b5c]"
+          >
+            <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>Register first complaint</span>
+          </button>
+        </section>
+      ) : (
+        <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-12">
+          {/* Complaint list */}
+          <section className="overflow-hidden rounded-xl border border-[#E4EBF2] bg-white lg:col-span-4">
+            <div className="flex items-center justify-between border-b border-[#E4EBF2] px-5 py-3.5">
+              <h2 className="text-[11px] font-semibold uppercase tracking-wider text-[#66788A]">
+                Complaints ({complaints.length})
+              </h2>
+            </div>
+            <ul className="divide-y divide-[#E4EBF2]">
+              {complaints.map((cmp) => {
+                const isSelected = cmp.id === active?.id;
+                const isDemo = cmp.ownerId === 'demo';
+                return (
+                  <li key={cmp.id}>
                     <button
                       type="button"
-                      onClick={() => advanceComplaint(active.id)}
-                      className="inline-flex items-center gap-1.5 rounded-lg border border-[#E5EAF0] bg-[#F5F8FC] px-3 py-1.5 text-xs font-semibold text-[#102A43] transition-colors hover:border-[#00BAF2] hover:text-[#0099CC]"
+                      onClick={() => setSelectedId(cmp.id)}
+                      className={`block w-full px-5 py-4 text-left transition-colors ${
+                        isSelected ? 'bg-[#00BAF2]/8' : 'hover:bg-[#F4F8FC]'
+                      }`}
                     >
-                      <span>Simulate next stage (Demo)</span>
-                      <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-mono text-xs font-bold text-[#102A43] tabular-nums">
+                          {cmp.referenceCode || cmp.id.slice(0, 8)}
+                        </span>
+                        <span className={`text-[11px] font-semibold ${statusTextColor(cmp.status)}`}>
+                          {cmp.status}
+                        </span>
+                      </div>
+                      <p className="mt-1 text-sm font-semibold text-[#142C43]">{cmp.category}</p>
+                      <div className="mt-1 flex items-center justify-between text-[11px] text-[#66788A]">
+                        <span className="truncate">
+                          {cmp.recipient}
+                          {isDemo ? ' · Simulated' : ''}
+                        </span>
+                        {cmp.amount !== null && (
+                          <span className="ml-2 shrink-0 font-mono font-semibold text-[#102A43] tabular-nums">
+                            {formatINR(cmp.amount)}
+                          </span>
+                        )}
+                      </div>
                     </button>
-                  )}
+                  </li>
+                );
+              })}
+            </ul>
+          </section>
+
+          {/* Detail workspace */}
+          {active && (
+            <section className="space-y-6 rounded-xl border border-[#E4EBF2] bg-white p-6 lg:col-span-8">
+              <div className="flex flex-wrap items-start justify-between gap-4 border-b border-[#E4EBF2] pb-5">
+                <div>
+                  <div className="flex flex-wrap items-center gap-2.5">
+                    <span className="font-mono text-sm font-bold text-[#102A43] tabular-nums">
+                      {active.referenceCode}
+                    </span>
+                    <span className={`text-xs font-semibold ${statusTextColor(active.status)}`}>
+                      {active.status}
+                    </span>
+                    {isDemoRecord && (
+                      <span className="text-[11px] font-medium text-[#B45309]">
+                        Simulated Demo
+                      </span>
+                    )}
+                  </div>
+                  <h2 className="mt-1 text-lg font-bold text-[#102A43]">{active.category}</h2>
+                  <p className="mt-0.5 text-xs text-[#66788A]">Filed {active.createdAt}</p>
                 </div>
 
-                <div className="mt-4 grid grid-cols-3 gap-3">
-                  {STAGES.map((stage, idx) => {
-                    const done = idx <= activeStageIndex;
-                    const current = idx === activeStageIndex;
-                    return (
-                      <div key={stage} className="space-y-2">
-                        <div
-                          className={`h-2 w-full rounded-full transition-all duration-300 ${
-                            done
-                              ? stage === 'Resolved'
-                                ? 'bg-[#16A36A]'
-                                : 'bg-[#00BAF2]'
-                              : 'bg-[#E5EAF0]'
-                          }`}
-                        />
-                        <div className="flex items-center gap-1.5">
-                          {done ? (
-                            <CheckCircle2
-                              className={`h-3.5 w-3.5 shrink-0 ${
-                                stage === 'Resolved' ? 'text-[#16A36A]' : 'text-[#0099CC]'
-                              }`}
-                              aria-hidden="true"
-                            />
-                          ) : (
-                            <Clock className="h-3.5 w-3.5 shrink-0 text-[#64748B]" aria-hidden="true" />
-                          )}
-                          <span
-                            className={`text-xs ${
-                              current
-                                ? 'font-bold text-[#102A43]'
-                                : done
-                                  ? 'font-medium text-[#172B4D]'
-                                  : 'text-[#64748B]'
+                {active.status !== 'Resolved' ? (
+                  <button
+                    type="button"
+                    onClick={() => void handleAdvance()}
+                    disabled={advancing}
+                    className="inline-flex h-9 items-center gap-1.5 whitespace-nowrap shrink-0 rounded-lg bg-[#00BAF2] px-3.5 text-xs font-semibold text-[#0B1F33] transition-colors hover:bg-[#00a6d9] disabled:opacity-60"
+                  >
+                    {advancing ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                    ) : (
+                      <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                    )}
+                    <span>
+                      Mark {active.status === 'Received' ? 'Under Review' : 'Resolved'}
+                    </span>
+                  </button>
+                ) : (
+                  <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#159B70]">
+                    <Lock className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>Resolved &amp; locked</span>
+                  </span>
+                )}
+              </div>
+
+              {/* Connected Animated 3-Step Progress Timeline */}
+              <div className="py-1">
+                <div className="relative">
+                  {/* Connector track */}
+                  <div
+                    className="absolute left-4 right-4 top-4 h-0.5 bg-[#E4EBF2]"
+                    aria-hidden="true"
+                  />
+                  <motion.div
+                    className="absolute left-4 top-4 h-0.5 origin-left bg-gradient-to-r from-[#00BAF2] to-[#159B70]"
+                    initial={false}
+                    animate={{ width: `calc((100% - 2rem) * ${progressPercent / 100})` }}
+                    transition={{ duration: 0.45, ease: [0.22, 1, 0.36, 1] }}
+                    aria-hidden="true"
+                  />
+
+                  <div className="relative grid grid-cols-3 gap-3">
+                    {STEPS.map((step, idx) => {
+                      const completed = idx <= activeStepIndex;
+                      const isCurrent = idx === activeStepIndex;
+                      const isResolvedStep = step === 'Resolved' && completed;
+
+                      return (
+                        <div key={step} className="flex flex-col items-start">
+                          <motion.div
+                            initial={false}
+                            animate={{
+                              scale: isCurrent ? 1.08 : 1,
+                            }}
+                            transition={{ duration: 0.25 }}
+                            className={`relative z-10 flex h-8 w-8 items-center justify-center rounded-full border-2 ${
+                              isResolvedStep
+                                ? 'border-[#159B70] bg-[#159B70] text-white'
+                                : completed
+                                  ? 'border-[#00BAF2] bg-[#00BAF2] text-white'
+                                  : 'border-[#E4EBF2] bg-white text-[#94A3B8]'
                             }`}
                           >
-                            {stage}
-                          </span>
+                            {isResolvedStep ? (
+                              <ShieldCheck className="h-4 w-4" aria-hidden="true" />
+                            ) : completed ? (
+                              <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
+                            ) : (
+                              <Clock className="h-3.5 w-3.5" aria-hidden="true" />
+                            )}
+                          </motion.div>
+
+                          <p
+                            className={`mt-2.5 text-xs ${
+                              isCurrent
+                                ? 'font-bold text-[#102A43]'
+                                : completed
+                                  ? 'font-semibold text-[#142C43]'
+                                  : 'font-medium text-[#94A3B8]'
+                            }`}
+                          >
+                            {step}
+                          </p>
+                          <p className="mt-0.5 text-[11px] leading-snug text-[#66788A]">
+                            {STEP_DESCRIPTIONS[step]}
+                          </p>
                         </div>
-                      </div>
-                    );
-                  })}
+                      );
+                    })}
+                  </div>
                 </div>
 
-                <p className="mt-3 text-[11px] text-[#64748B]">
-                  Estimated resolution window: <strong className="text-[#172B4D]">{active.estimatedResolution}</strong>
+                <p className="mt-4 text-[11px] text-[#66788A]">
+                  {isDemoRecord
+                    ? 'Demo progression runs locally in your browser and never modifies live records.'
+                    : 'Transitions only move forward (Received → Under Review → Resolved). Resolved complaints are locked.'}
                 </p>
               </div>
 
-              <div className="rounded-lg bg-[#F5F8FC] p-4">
-                <p className="text-xs font-semibold text-[#102A43]">Complaint description</p>
-                <p className="mt-1 text-sm leading-relaxed text-[#172B4D]">{active.description}</p>
+              {/* Key facts */}
+              <div className="grid grid-cols-1 gap-4 rounded-xl border border-[#E4EBF2] bg-[#F4F8FC] p-4 sm:grid-cols-3">
+                <div>
+                  <p className="text-[11px] font-medium text-[#66788A]">Amount</p>
+                  <p className="mt-0.5 font-mono text-sm font-bold text-[#102A43] tabular-nums">
+                    {active.amount !== null ? formatINR(active.amount) : 'Not specified'}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-[11px] font-medium text-[#66788A]">Transaction / UTR</p>
+                  <p className="mt-0.5 font-mono text-sm font-semibold text-[#102A43]">
+                    {active.transactionId || 'Not provided'}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-[11px] font-medium text-[#66788A]">Recipient / Merchant</p>
+                  <p className="mt-0.5 truncate text-sm font-semibold text-[#102A43]">
+                    {active.recipient}
+                  </p>
+                </div>
               </div>
 
-              {/* Status History Log */}
               <div>
-                <h3 className="text-sm font-semibold text-[#102A43]">Status history</h3>
-                <ol className="mt-3 space-y-3">
-                  {active.history
-                    .slice()
-                    .reverse()
-                    .map((ev, idx) => (
-                      <li
-                        key={idx}
-                        className="flex items-start gap-3 border-b border-[#E5EAF0] pb-3 last:border-b-0 last:pb-0"
-                      >
-                        <div
-                          className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${
-                            ev.status === 'Resolved' ? 'bg-[#16A36A]' : 'bg-[#00BAF2]'
+                <h3 className="text-[11px] font-semibold uppercase tracking-wider text-[#66788A]">
+                  Issue description
+                </h3>
+                <p className="mt-1.5 text-sm leading-relaxed text-[#142C43]">
+                  {active.description}
+                </p>
+              </div>
+
+              {/* Immutable audit timeline */}
+              <div>
+                <h3 className="text-[11px] font-semibold uppercase tracking-wider text-[#66788A]">
+                  Status history
+                </h3>
+                {loadingEvents ? (
+                  <div className="mt-3 flex items-center gap-2 text-xs text-[#66788A]">
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                    <span>Loading audit events…</span>
+                  </div>
+                ) : events.length === 0 ? (
+                  <p className="mt-2 text-xs text-[#66788A]">No events recorded yet.</p>
+                ) : (
+                  <ol className="relative mt-4 space-y-4 pl-6">
+                    <div
+                      className="absolute bottom-2 left-[5px] top-2 w-px bg-[#E4EBF2]"
+                      aria-hidden="true"
+                    />
+                    {events.map((evt) => (
+                      <li key={evt.id} className="relative">
+                        <span
+                          className={`absolute -left-[22px] top-1 h-2.5 w-2.5 rounded-full ring-4 ring-white ${
+                            evt.status === 'Resolved'
+                              ? 'bg-[#159B70]'
+                              : evt.status === 'Under Review'
+                                ? 'bg-[#E8A23A]'
+                                : 'bg-[#00BAF2]'
                           }`}
                           aria-hidden="true"
                         />
-                        <div className="flex-1">
-                          <div className="flex flex-wrap items-center justify-between gap-2">
-                            <span className="text-xs font-semibold text-[#102A43]">
-                              {ev.status}
-                              {ev.simulated ? ' · Simulated' : ''}
-                            </span>
-                            <span className="font-mono text-[11px] text-[#64748B] tabular-nums">
-                              {ev.timestamp}
-                            </span>
-                          </div>
-                          <p className="mt-0.5 text-xs leading-relaxed text-[#64748B]">
-                            {ev.note}
-                          </p>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="text-xs font-semibold text-[#102A43]">{evt.status}</span>
+                          <span className="font-mono text-[11px] text-[#66788A] tabular-nums">
+                            {evt.timestamp}
+                          </span>
                         </div>
+                        <p className="mt-0.5 text-xs leading-relaxed text-[#142C43]">{evt.note}</p>
                       </li>
                     ))}
-                </ol>
+                  </ol>
+                )}
               </div>
-            </div>
+            </section>
           )}
-        </section>
-      </div>
-
-      {/* Registration Modal with Confirmation Step */}
-      {modalOpen && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-[#102A43]/45 p-4"
-          onClick={resetModal}
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="cmp-modal-title"
-        >
-          <div
-            className="w-full max-w-lg rounded-xl border border-[#E5EAF0] bg-white shadow-xl"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-center justify-between border-b border-[#E5EAF0] px-6 py-4">
-              <h2 id="cmp-modal-title" className="text-base font-bold text-[#102A43]">
-                {step === 'form' ? 'Register a complaint' : 'Confirm complaint summary'}
-              </h2>
-              <button
-                type="button"
-                onClick={resetModal}
-                aria-label="Close modal"
-                className="rounded-lg p-1 text-[#64748B] hover:bg-[#F5F8FC] hover:text-[#172B4D]"
-              >
-                <X className="h-5 w-5" />
-              </button>
-            </div>
-
-            {step === 'form' ? (
-              <form
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  if (!description.trim()) return;
-                  setStep('confirm');
-                }}
-                className="space-y-4 px-6 py-5"
-              >
-                <div>
-                  <label htmlFor="cmp-cat" className="block text-xs font-medium text-[#172B4D]">
-                    Category
-                  </label>
-                  <select
-                    id="cmp-cat"
-                    value={category}
-                    onChange={(e) => setCategory(e.target.value)}
-                    className="mt-1.5 h-10 w-full rounded-lg border border-[#E5EAF0] bg-[#F5F8FC] px-3 text-sm text-[#172B4D] focus:border-[#00BAF2] focus:bg-white focus:outline-none"
-                  >
-                    {COMPLAINT_CATEGORIES.map((c) => (
-                      <option key={c} value={c}>
-                        {c}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                  <div>
-                    <label htmlFor="cmp-amt" className="block text-xs font-medium text-[#172B4D]">
-                      Amount (₹)
-                    </label>
-                    <input
-                      id="cmp-amt"
-                      type="number"
-                      min={0}
-                      value={amount}
-                      onChange={(e) => setAmount(e.target.value)}
-                      placeholder="e.g. 5000"
-                      className="mt-1.5 h-10 w-full rounded-lg border border-[#E5EAF0] bg-[#F5F8FC] px-3 font-mono text-sm tabular-nums focus:border-[#00BAF2] focus:bg-white focus:outline-none"
-                    />
-                  </div>
-                  <div>
-                    <label htmlFor="cmp-txid" className="block text-xs font-medium text-[#172B4D]">
-                      Transaction ID (optional)
-                    </label>
-                    <input
-                      id="cmp-txid"
-                      type="text"
-                      value={txId}
-                      onChange={(e) => setTxId(e.target.value)}
-                      placeholder="e.g. TXN904218"
-                      className="mt-1.5 h-10 w-full rounded-lg border border-[#E5EAF0] bg-[#F5F8FC] px-3 font-mono text-sm focus:border-[#00BAF2] focus:bg-white focus:outline-none"
-                    />
-                  </div>
-                </div>
-
-                <div>
-                  <label htmlFor="cmp-recipient" className="block text-xs font-medium text-[#172B4D]">
-                    Merchant / recipient (optional)
-                  </label>
-                  <input
-                    id="cmp-recipient"
-                    type="text"
-                    value={recipient}
-                    onChange={(e) => setRecipient(e.target.value)}
-                    placeholder="e.g. Unknown Merchant"
-                    className="mt-1.5 h-10 w-full rounded-lg border border-[#E5EAF0] bg-[#F5F8FC] px-3 text-sm focus:border-[#00BAF2] focus:bg-white focus:outline-none"
-                  />
-                </div>
-
-                <div>
-                  <label htmlFor="cmp-desc" className="block text-xs font-medium text-[#172B4D]">
-                    Description
-                  </label>
-                  <textarea
-                    id="cmp-desc"
-                    rows={3}
-                    required
-                    value={description}
-                    onChange={(e) => setDescription(e.target.value)}
-                    placeholder="Describe what happened in Hindi, Hinglish, Marathi, or English..."
-                    className="mt-1.5 w-full rounded-lg border border-[#E5EAF0] bg-[#F5F8FC] px-3 py-2 text-sm focus:border-[#00BAF2] focus:bg-white focus:outline-none"
-                  />
-                </div>
-
-                <div className="flex justify-end gap-2.5 pt-2">
-                  <button
-                    type="button"
-                    onClick={resetModal}
-                    className="rounded-lg border border-[#E5EAF0] px-4 py-2 text-xs font-medium text-[#64748B] hover:bg-[#F5F8FC]"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    type="submit"
-                    disabled={!description.trim()}
-                    className="rounded-lg bg-[#00BAF2] px-4 py-2 text-xs font-semibold text-[#102A43] hover:bg-[#00a6d9] disabled:bg-[#E5EAF0] disabled:text-[#64748B]"
-                  >
-                    Review summary
-                  </button>
-                </div>
-              </form>
-            ) : (
-              <div className="space-y-4 px-6 py-5">
-                <div className="space-y-2 rounded-lg border border-[#E5EAF0] bg-[#F5F8FC] p-4 text-xs">
-                  <div className="flex justify-between gap-2">
-                    <span className="text-[#64748B]">Category</span>
-                    <span className="font-semibold text-[#102A43]">{category}</span>
-                  </div>
-                  <div className="flex justify-between gap-2">
-                    <span className="text-[#64748B]">Amount</span>
-                    <span className="font-mono font-semibold text-[#102A43] tabular-nums">
-                      {amount ? formatINR(Number(amount)) : 'Not specified'}
-                    </span>
-                  </div>
-                  <div className="flex justify-between gap-2">
-                    <span className="text-[#64748B]">Transaction ID</span>
-                    <span className="font-mono font-semibold text-[#102A43]">
-                      {txId || 'Not provided'}
-                    </span>
-                  </div>
-                  <div className="flex justify-between gap-2">
-                    <span className="text-[#64748B]">Recipient</span>
-                    <span className="font-semibold text-[#102A43]">
-                      {recipient || 'Reported Merchant / Payee'}
-                    </span>
-                  </div>
-                  <div className="border-t border-[#E5EAF0] pt-2 text-[#172B4D]">
-                    {description}
-                  </div>
-                </div>
-
-                <div className="flex justify-end gap-2.5">
-                  <button
-                    type="button"
-                    onClick={() => setStep('form')}
-                    className="rounded-lg border border-[#E5EAF0] px-4 py-2 text-xs font-medium text-[#172B4D] hover:bg-[#F5F8FC]"
-                  >
-                    Edit details
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleConfirmRegister}
-                    className="rounded-lg bg-[#102A43] px-4 py-2 text-xs font-semibold text-white hover:bg-[#193b5c]"
-                  >
-                    Confirm &amp; submit
-                  </button>
-                </div>
-              </div>
-            )}
-          </div>
         </div>
       )}
     </div>

@@ -1,0 +1,363 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+
+    function isStringBounded(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isValidStringList(val, maxItems) {
+      return val is list && val.size() <= maxItems && (val.size() == 0 || (val[0] is string && val[0].size() <= 400));
+    }
+
+    function isValidUserProfile(data) {
+      return data.keys().hasAll([
+          'ownerId', 'displayName', 'email', 'language',
+          'voiceResponseEnabled', 'speechSpeed',
+          'scamAlerts', 'riskyPayments', 'complaintUpdates',
+          'typicalSpend', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'displayName', 'email', 'language',
+          'voiceResponseEnabled', 'speechSpeed',
+          'scamAlerts', 'riskyPayments', 'complaintUpdates',
+          'typicalSpend', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId == request.auth.uid
+        && isValidId(data.ownerId)
+        && isStringBounded(data.displayName, 1, 120)
+        && isStringBounded(data.email, 3, 200)
+        && data.language in ['hinglish', 'hindi', 'marathi', 'english']
+        && data.voiceResponseEnabled is bool
+        && data.speechSpeed is number && data.speechSpeed >= 0.5 && data.speechSpeed <= 1.6
+        && data.scamAlerts is bool
+        && data.riskyPayments is bool
+        && data.complaintUpdates is bool
+        && data.typicalSpend is number && data.typicalSpend >= 100 && data.typicalSpend <= 10000000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidScamScan(data) {
+      return data.keys().hasAll([
+          'ownerId', 'channel', 'text', 'score', 'level',
+          'category', 'headline', 'reasons', 'recommendation', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'channel', 'text', 'score', 'level',
+          'category', 'headline', 'reasons', 'recommendation', 'createdAt'
+        ])
+        && data.ownerId == request.auth.uid
+        && isValidId(data.ownerId)
+        && data.channel in ['SMS', 'WhatsApp', 'Phone Call', 'Voice']
+        && isStringBounded(data.text, 1, 2000)
+        && data.score is number && data.score >= 0 && data.score <= 100
+        && data.level in ['safe', 'risky']
+        && data.category in ['Low', 'Medium', 'High']
+        && isStringBounded(data.headline, 1, 200)
+        && isValidStringList(data.reasons, 12)
+        && isStringBounded(data.recommendation, 1, 1200)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidPayeeCheck(data) {
+      return data.keys().hasAll([
+          'ownerId', 'recipientName', 'upiId', 'amount', 'score', 'level',
+          'category', 'verificationTier', 'communityReportCount',
+          'reasons', 'recommendation', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'recipientName', 'upiId', 'amount', 'score', 'level',
+          'category', 'verificationTier', 'communityReportCount',
+          'reasons', 'recommendation', 'createdAt'
+        ])
+        && data.ownerId == request.auth.uid
+        && isValidId(data.ownerId)
+        && isStringBounded(data.recipientName, 1, 120)
+        && isStringBounded(data.upiId, 0, 120)
+        && data.amount is number && data.amount >= 1 && data.amount <= 100000000
+        && data.score is number && data.score >= 0 && data.score <= 100
+        && data.level in ['safe', 'risky']
+        && data.category in ['Low', 'Medium', 'High']
+        && data.verificationTier in [
+          'Verified identity',
+          'Known recipient',
+          'Previously used recipient',
+          'Unverified recipient'
+        ]
+        && data.communityReportCount is number && data.communityReportCount >= 0
+        && isValidStringList(data.reasons, 12)
+        && isStringBounded(data.recommendation, 1, 1200)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidPayeeReport(data) {
+      return data.keys().hasAll([
+          'ownerId', 'upiIdNormalized', 'recipientName',
+          'category', 'reason', 'isPublicSignal', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'upiIdNormalized', 'recipientName',
+          'category', 'reason', 'isPublicSignal', 'createdAt'
+        ])
+        && data.ownerId == request.auth.uid
+        && isValidId(data.ownerId)
+        && isStringBounded(data.upiIdNormalized, 2, 120)
+        && isStringBounded(data.recipientName, 1, 120)
+        && isStringBounded(data.category, 2, 80)
+        && isStringBounded(data.reason, 5, 600)
+        && data.isPublicSignal == true
+        && data.createdAt is timestamp;
+    }
+
+    function isValidComplaint(data) {
+      return data.keys().hasAll([
+          'ownerId', 'referenceCode', 'category', 'description',
+          'amount', 'hasAmount', 'transactionId', 'recipient',
+          'status', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'referenceCode', 'category', 'description',
+          'amount', 'hasAmount', 'transactionId', 'recipient',
+          'status', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId == request.auth.uid
+        && isValidId(data.ownerId)
+        && isStringBounded(data.referenceCode, 4, 24)
+        && data.referenceCode.matches('^CMP[0-9]{4,8}$')
+        && isStringBounded(data.category, 2, 80)
+        && isStringBounded(data.description, 5, 2000)
+        && data.amount is number && data.amount >= 0 && data.amount <= 100000000
+        && data.hasAmount is bool
+        && isStringBounded(data.transactionId, 0, 64)
+        && isStringBounded(data.recipient, 1, 120)
+        && data.status in ['Received', 'Under Review', 'Resolved']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidComplaintEvent(data) {
+      return data.keys().hasAll(['ownerId', 'status', 'note', 'createdAt'])
+        && data.keys().hasOnly(['ownerId', 'status', 'note', 'createdAt'])
+        && data.ownerId == request.auth.uid
+        && isValidId(data.ownerId)
+        && data.status in ['Received', 'Under Review', 'Resolved']
+        && isStringBounded(data.note, 2, 600)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidTransaction(data) {
+      return data.keys().hasAll([
+          'ownerId', 'referenceId', 'recipient', 'upiId', 'amount',
+          'txDate', 'type', 'status', 'riskCategory', 'riskScore',
+          'riskReasons', 'source', 'note', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'referenceId', 'recipient', 'upiId', 'amount',
+          'txDate', 'type', 'status', 'riskCategory', 'riskScore',
+          'riskReasons', 'source', 'note', 'createdAt'
+        ])
+        && data.ownerId == request.auth.uid
+        && isValidId(data.ownerId)
+        && isStringBounded(data.referenceId, 1, 64)
+        && isStringBounded(data.recipient, 1, 120)
+        && isStringBounded(data.upiId, 0, 120)
+        && data.amount is number && data.amount >= 0 && data.amount <= 100000000
+        && isStringBounded(data.txDate, 4, 32)
+        && data.type in ['UPI', 'Merchant QR', 'Bill Pay', 'Bank Transfer']
+        && data.status in ['Completed', 'Pending', 'Failed', 'Flagged']
+        && data.riskCategory in ['Low', 'Medium', 'High']
+        && data.riskScore is number && data.riskScore >= 0 && data.riskScore <= 100
+        && isValidStringList(data.riskReasons, 10)
+        && data.source in ['manual', 'csv']
+        && isStringBounded(data.note, 0, 400)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidAssistantMessage(data) {
+      return data.keys().hasAll([
+          'ownerId', 'role', 'text', 'intent', 'viaVoice', 'language',
+          'createdAt', 'hasRisk', 'riskScore', 'riskCategory',
+          'riskHeadline', 'riskReasons', 'riskRecommendation', 'complaintRef'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'role', 'text', 'intent', 'viaVoice', 'language',
+          'createdAt', 'hasRisk', 'riskScore', 'riskCategory',
+          'riskHeadline', 'riskReasons', 'riskRecommendation', 'complaintRef'
+        ])
+        && data.ownerId == request.auth.uid
+        && isValidId(data.ownerId)
+        && data.role in ['user', 'assistant']
+        && isStringBounded(data.text, 1, 3000)
+        && data.intent in ['scam', 'payee', 'complaint_draft', 'complaint_created', 'complaint_status', 'general']
+        && data.viaVoice is bool
+        && data.language in ['hinglish', 'hindi', 'marathi', 'english']
+        && data.createdAt is timestamp
+        && data.hasRisk is bool
+        && data.riskScore is number && data.riskScore >= 0 && data.riskScore <= 100
+        && data.riskCategory in ['Low', 'Medium', 'High']
+        && isStringBounded(data.riskHeadline, 0, 200)
+        && isValidStringList(data.riskReasons, 12)
+        && isStringBounded(data.riskRecommendation, 0, 1200)
+        && isStringBounded(data.complaintRef, 0, 32);
+    }
+
+    function isValidStatusStep(oldStatus, newStatus) {
+      return (oldStatus == 'Received' && newStatus == 'Under Review')
+        || (oldStatus == 'Under Review' && newStatus == 'Resolved');
+    }
+
+    // Private User Profile & Preferences (PII isolated to owner)
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+      allow list: if false;
+      allow create: if isSignedIn()
+        && isValidId(userId)
+        && request.auth.uid == userId
+        && isValidUserProfile(incoming())
+        && incoming().email == request.auth.token.email
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isSignedIn()
+        && isValidId(userId)
+        && request.auth.uid == userId
+        && isValidUserProfile(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().email == existing().email
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'displayName', 'language', 'voiceResponseEnabled', 'speechSpeed',
+          'scamAlerts', 'riskyPayments', 'complaintUpdates', 'typicalSpend', 'updatedAt'
+        ]);
+      allow delete: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+    }
+
+    // User-scoped Scam Scans
+    match /scamScans/{scanId} {
+      allow get: if isSignedIn() && isValidId(scanId) && existing().ownerId == request.auth.uid;
+      allow list: if isSignedIn() && existing().ownerId == request.auth.uid;
+      allow create: if isSignedIn()
+        && isValidId(scanId)
+        && isValidScamScan(incoming())
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isSignedIn() && isValidId(scanId) && existing().ownerId == request.auth.uid;
+    }
+
+    // User-scoped Payee Checks
+    match /payeeChecks/{checkId} {
+      allow get: if isSignedIn() && isValidId(checkId) && existing().ownerId == request.auth.uid;
+      allow list: if isSignedIn() && existing().ownerId == request.auth.uid;
+      allow create: if isSignedIn()
+        && isValidId(checkId)
+        && isValidPayeeCheck(incoming())
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isSignedIn() && isValidId(checkId) && existing().ownerId == request.auth.uid;
+    }
+
+    // Crowdsourced Community Payee Fraud Reports (Zero PII stored)
+    match /payeeReports/{reportId} {
+      allow get: if isSignedIn() && isValidId(reportId) && existing().isPublicSignal == true;
+      allow list: if isSignedIn() && existing().isPublicSignal == true;
+      allow create: if isSignedIn()
+        && isValidId(reportId)
+        && isValidPayeeReport(incoming())
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isSignedIn() && isValidId(reportId) && existing().ownerId == request.auth.uid;
+    }
+
+    // User-scoped Complaints with strict state transitions & terminal lock
+    match /complaints/{complaintId} {
+      allow get: if isSignedIn() && isValidId(complaintId) && existing().ownerId == request.auth.uid;
+      allow list: if isSignedIn() && existing().ownerId == request.auth.uid;
+      allow create: if isSignedIn()
+        && isValidId(complaintId)
+        && isValidComplaint(incoming())
+        && incoming().status == 'Received'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isSignedIn()
+        && isValidId(complaintId)
+        && isValidComplaint(incoming())
+        && existing().ownerId == request.auth.uid
+        && incoming().ownerId == existing().ownerId
+        && incoming().referenceCode == existing().referenceCode
+        && incoming().createdAt == existing().createdAt
+        && existing().status != 'Resolved'
+        && isValidStatusStep(existing().status, incoming().status)
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
+      allow delete: if isSignedIn() && isValidId(complaintId) && existing().ownerId == request.auth.uid;
+
+      // Master Gate subcollection for immutable timeline events
+      match /events/{eventId} {
+        allow get: if isSignedIn()
+          && isValidId(complaintId)
+          && isValidId(eventId)
+          && get(/databases/$(database)/documents/complaints/$(complaintId)).data.ownerId == request.auth.uid;
+        allow list: if isSignedIn()
+          && get(/databases/$(database)/documents/complaints/$(complaintId)).data.ownerId == request.auth.uid;
+        allow create: if isSignedIn()
+          && isValidId(complaintId)
+          && isValidId(eventId)
+          && isValidComplaintEvent(incoming())
+          && incoming().createdAt == request.time
+          && existsAfter(/databases/$(database)/documents/complaints/$(complaintId))
+          && getAfter(/databases/$(database)/documents/complaints/$(complaintId)).data.ownerId == request.auth.uid
+          && getAfter(/databases/$(database)/documents/complaints/$(complaintId)).data.status == incoming().status;
+        allow update: if false;
+        allow delete: if isSignedIn()
+          && isValidId(complaintId)
+          && isValidId(eventId)
+          && existing().ownerId == request.auth.uid;
+      }
+    }
+
+    // User-scoped Transactions (manual or CSV imported)
+    match /transactions/{txId} {
+      allow get: if isSignedIn() && isValidId(txId) && existing().ownerId == request.auth.uid;
+      allow list: if isSignedIn() && existing().ownerId == request.auth.uid;
+      allow create: if isSignedIn()
+        && isValidId(txId)
+        && isValidTransaction(incoming())
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isSignedIn() && isValidId(txId) && existing().ownerId == request.auth.uid;
+    }
+
+    // User-scoped Sentinel Assistant Conversation History
+    match /messages/{messageId} {
+      allow get: if isSignedIn() && isValidId(messageId) && existing().ownerId == request.auth.uid;
+      allow list: if isSignedIn() && existing().ownerId == request.auth.uid;
+      allow create: if isSignedIn()
+        && isValidId(messageId)
+        && isValidAssistantMessage(incoming())
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isSignedIn() && isValidId(messageId) && existing().ownerId == request.auth.uid;
+    }
+  }
+}

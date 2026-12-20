@@ -1,0 +1,66 @@
+# Sentinel-SLM Model Configuration
+# Primary: Qwen/Qwen3-4B (Apache 2.0, ~4.0B params, 32K native context)
+# Fallback: Qwen/Qwen3-1.7B (Apache 2.0, ~1.7B params, 32K native context)
+
+model:
+  name: "sentinel-slm"
+  version: "0.1.0"
+  status: "pipeline-ready-untrained"
+  primary_base_model: "Qwen/Qwen3-4B"
+  fallback_base_model: "Qwen/Qwen3-1.7B"
+  license: "Apache-2.0"
+  task: "multilingual-indian-financial-safety"
+  enable_thinking_mode: false  # Fast deterministic non-thinking mode for low-latency JSON output
+
+languages:
+  supported:
+    - "hindi"
+    - "hinglish"
+    - "marathi"
+    - "english"
+  preserve_script: true
+  default_language: "hinglish"
+
+categories:
+  - "fake_kyc"
+  - "otp_theft"
+  - "upi_collect_fraud"
+  - "qr_code_scam"
+  - "fake_customer_support"
+  - "lottery_reward_scam"
+  - "refund_scam"
+  - "screen_sharing_fraud"
+  - "impersonation_scam"
+  - "urgent_transfer_request"
+  - "phishing_link"
+  - "account_blocking_threat"
+  - "suspicious_loan_offer"
+  - "investment_fraud"
+  - "normal_financial"
+
+intents:
+  - "scam_check"
+  - "payee_check"
+  - "complaint_intent"
+  - "complaint_status"
+  - "general_safety"
+  - "normal_chat"
+
+risk_thresholds:
+  low_max: 29
+  medium_max: 59
+  high_min: 60
+  needs_review_confidence_min: 0.55
+
+quantization:
+  load_in_4bit: true
+  bnb_4bit_quant_type: "nf4"
+  bnb_4bit_use_double_quant: true
+  bnb_4bit_compute_dtype: "bfloat16"
+
+generation:
+  max_new_tokens: 512
+  temperature: 0.1
+  top_p: 0.9
+  do_sample: false
+  repetition_penalty: 1.05

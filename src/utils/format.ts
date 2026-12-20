@@ -36,15 +36,21 @@ export function getSpeechLocaleForLanguage(language: AppLanguage): SpeechLocale 
   return 'hi-IN';
 }
 
+export function normalizeAppLanguage(raw: unknown): AppLanguage {
+  if (raw === 'marathi' || raw === 'hindi' || raw === 'english') {
+    return raw;
+  }
+  return 'english';
+}
+
 export function getLanguageLabel(language: AppLanguage): string {
   switch (language) {
     case 'hindi':
       return 'हिन्दी';
-    case 'hinglish':
-      return 'Hinglish';
     case 'marathi':
       return 'मराठी';
     case 'english':
+    default:
       return 'English';
   }
 }
@@ -85,5 +91,5 @@ export function extractComplaintId(text: string): string | null {
 }
 
 export function getEstimatedResolutionWindow(): string {
-  return '3–5 working days (illustrative mock data)';
+  return '3–5 working days (typical bank dispute window)';
 }

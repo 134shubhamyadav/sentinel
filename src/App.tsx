@@ -10,11 +10,16 @@ import { ScamDetectionPage } from './pages/ScamDetectionPage';
 import { SettingsPage } from './pages/SettingsPage';
 import { TransactionsPage } from './pages/TransactionsPage';
 
+function LogoutRedirect() {
+  return <Navigate to="/" replace />;
+}
+
 export default function App() {
   return (
     <SentinelProvider>
       <BrowserRouter>
         <Routes>
+          <Route path="/logout" element={<LogoutRedirect />} />
           <Route element={<AppLayout />}>
             <Route path="/" element={<OverviewPage />} />
             <Route path="/assistant" element={<AssistantPage />} />

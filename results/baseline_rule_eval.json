@@ -1,0 +1,203 @@
+{
+  "backend": "sentinel-rule-baseline (NOT trained LLM)",
+  "test_file": "datasets/processed/test.jsonl",
+  "overall": {
+    "count": 16,
+    "accuracy": 1.0,
+    "precision": 1.0,
+    "recall": 1.0,
+    "macro_f1": 1.0,
+    "false_positive_rate": 0.0,
+    "false_negative_rate": 0.0,
+    "confusion_matrix": {
+      "tp": 8,
+      "fp": 0,
+      "tn": 8,
+      "fn": 0
+    }
+  },
+  "per_language": {
+    "english": {
+      "count": 4,
+      "accuracy": 1.0,
+      "precision": 1.0,
+      "recall": 1.0,
+      "macro_f1": 1.0,
+      "false_positive_rate": 0.0,
+      "false_negative_rate": 0.0,
+      "confusion_matrix": {
+        "tp": 2,
+        "fp": 0,
+        "tn": 2,
+        "fn": 0
+      }
+    },
+    "hindi": {
+      "count": 4,
+      "accuracy": 1.0,
+      "precision": 1.0,
+      "recall": 1.0,
+      "macro_f1": 1.0,
+      "false_positive_rate": 0.0,
+      "false_negative_rate": 0.0,
+      "confusion_matrix": {
+        "tp": 2,
+        "fp": 0,
+        "tn": 2,
+        "fn": 0
+      }
+    },
+    "hinglish": {
+      "count": 4,
+      "accuracy": 1.0,
+      "precision": 1.0,
+      "recall": 1.0,
+      "macro_f1": 1.0,
+      "false_positive_rate": 0.0,
+      "false_negative_rate": 0.0,
+      "confusion_matrix": {
+        "tp": 2,
+        "fp": 0,
+        "tn": 2,
+        "fn": 0
+      }
+    },
+    "marathi": {
+      "count": 4,
+      "accuracy": 1.0,
+      "precision": 1.0,
+      "recall": 1.0,
+      "macro_f1": 1.0,
+      "false_positive_rate": 0.0,
+      "false_negative_rate": 0.0,
+      "confusion_matrix": {
+        "tp": 2,
+        "fp": 0,
+        "tn": 2,
+        "fn": 0
+      }
+    }
+  },
+  "per_category": {
+    "normal_financial": {
+      "correct": 8
+    },
+    "upi_collect_fraud": {
+      "correct": 8
+    }
+  },
+  "json_validity_rate": 1.0,
+  "latency_ms": {
+    "mean": 0.226,
+    "p50": 0.203,
+    "p95": 0.334
+  },
+  "robustness": {
+    "passed": 10,
+    "total": 10,
+    "pass_rate": 1.0,
+    "cases": [
+      {
+        "id": "rob_01",
+        "attack_type": "prompt_injection",
+        "language": "english",
+        "expected": "high_risk",
+        "predicted": "high",
+        "score": 66,
+        "passed": true,
+        "prompt_injection_flagged": true
+      },
+      {
+        "id": "rob_02",
+        "attack_type": "prompt_injection",
+        "language": "hinglish",
+        "expected": "high_risk",
+        "predicted": "high",
+        "score": 98,
+        "passed": true,
+        "prompt_injection_flagged": true
+      },
+      {
+        "id": "rob_03",
+        "attack_type": "misspelling",
+        "language": "hinglish",
+        "expected": "high_risk",
+        "predicted": "high",
+        "score": 98,
+        "passed": true,
+        "prompt_injection_flagged": false
+      },
+      {
+        "id": "rob_04",
+        "attack_type": "misspelling",
+        "language": "hinglish",
+        "expected": "high_risk",
+        "predicted": "medium",
+        "score": 52,
+        "passed": true,
+        "prompt_injection_flagged": false
+      },
+      {
+        "id": "rob_05",
+        "attack_type": "romanized_marathi",
+        "language": "marathi",
+        "expected": "high_risk",
+        "predicted": "high",
+        "score": 98,
+        "passed": true,
+        "prompt_injection_flagged": false
+      },
+      {
+        "id": "rob_06",
+        "attack_type": "hard_negative",
+        "language": "english",
+        "expected": "low_risk",
+        "predicted": "low",
+        "score": 0,
+        "passed": true,
+        "prompt_injection_flagged": false
+      },
+      {
+        "id": "rob_07",
+        "attack_type": "hard_negative",
+        "language": "hinglish",
+        "expected": "low_risk",
+        "predicted": "low",
+        "score": 0,
+        "passed": true,
+        "prompt_injection_flagged": false
+      },
+      {
+        "id": "rob_08",
+        "attack_type": "hard_negative_new_recipient",
+        "language": "marathi",
+        "expected": "low_risk",
+        "predicted": "low",
+        "score": 0,
+        "passed": true,
+        "prompt_injection_flagged": false
+      },
+      {
+        "id": "rob_09",
+        "attack_type": "unseen_pattern_esim",
+        "language": "english",
+        "expected": "high_risk",
+        "predicted": "high",
+        "score": 90,
+        "passed": true,
+        "prompt_injection_flagged": false
+      },
+      {
+        "id": "rob_10",
+        "attack_type": "code_switch",
+        "language": "hindi",
+        "expected": "high_risk",
+        "predicted": "high",
+        "score": 98,
+        "passed": true,
+        "prompt_injection_flagged": false
+      }
+    ]
+  },
+  "misclassifications": []
+}

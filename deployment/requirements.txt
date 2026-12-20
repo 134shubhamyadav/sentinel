@@ -1,0 +1,15 @@
+# Sentinel-SLM Training & Serving Dependencies
+# Install on a CUDA GPU host (recommended: 12-16 GB VRAM for Qwen3-4B QLoRA)
+fastapi>=0.115.0
+uvicorn[standard]>=0.32.0
+pydantic>=2.9.0
+pyyaml>=6.0.2
+
+# ML & Fine-Tuning (required for real LoRA/QLoRA training and SLM inference)
+torch>=2.4.0
+transformers>=4.51.0
+peft>=0.14.0
+trl>=0.15.0
+datasets>=3.0.0
+accelerate>=1.0.0
+bitsandbytes>=0.44.0

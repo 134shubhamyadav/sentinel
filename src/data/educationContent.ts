@@ -169,4 +169,28 @@ export const SECURITY_EDUCATION_TOPICS: SecurityEducationTopic[] = [
     ],
     testPrompt: 'Congratulations lottery lag gayi hai, reward claim karo link pe click karke aur 500 bhejo.',
   },
+  {
+    id: 'refund-fraud',
+    title: 'Refund Fraud',
+    subtitle: 'Fake reversal links and "send ₹1 to confirm refund" traps',
+    riskTag: 'Refund Scam',
+    howItWorks:
+      'After an online order fails or gets cancelled, scammers impersonate merchants or courier teams promising an instant refund. They send phishing links or UPI collect requests asking you to enter your PIN or pay a small verification fee to unlock the refund.',
+    warningSigns: [
+      'A message urges you to click an external link to claim an automatic refund.',
+      'Agent asks you to send ₹1 or ₹10 first to "activate" your bank refund.',
+      'Caller pressures you to enter your UPI PIN while reading a fake refund notification.',
+    ],
+    howToStaySafe: [
+      'Genuine refunds return automatically to your original payment method — no PIN or fee needed.',
+      'Always check order refund status directly inside the official shopping or bank app.',
+      'Ignore SMS links from unknown mobile numbers claiming "Instant Refund Approved".',
+    ],
+    ifAffected: [
+      'Freeze the affected payment instrument through your bank support immediately.',
+      'Collect the phishing URL, phone number, and UTR transaction ID.',
+      'Report promptly at cybercrime.gov.in or dial 1930.',
+    ],
+    testPrompt: 'Mera order cancel hua tha, ek caller bola refund ke liye link khol kar UPI PIN daalo.',
+  },
 ];

@@ -1,4 +1,5 @@
 {
   "name": "Sentinel",
-  "description": "Talk before you pay. A voice and chat assistant in Hindi/Hinglish that checks scams before money leaves your account and files complaints after fraud happens."
+  "description": "Talk before you pay. A voice and chat assistant in Hindi/Hinglish that checks scams before money leaves your account and files complaints after fraud happens.",
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

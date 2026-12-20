@@ -1,0 +1,65 @@
+# Sentinel-SLM LoRA / QLoRA Fine-Tuning Configuration
+# NOTE: Hardware-aware adjustments are performed automatically in training/train.py.
+
+dataset:
+  raw_path: "datasets/raw/multilingual_financial_seed.jsonl"
+  processed_dir: "datasets/processed"
+  train_file: "datasets/processed/train.jsonl"
+  val_file: "datasets/processed/val.jsonl"
+  test_file: "datasets/processed/test.jsonl"
+  robustness_file: "datasets/processed/robustness_test.jsonl"
+  train_ratio: 0.72
+  val_ratio: 0.14
+  test_ratio: 0.14
+  seed: 42
+  max_per_class_ratio: 1.8  # Gentle balancing without discarding hard negatives
+
+lora:
+  r: 16
+  lora_alpha: 32
+  lora_dropout: 0.05
+  bias: "none"
+  task_type: "CAUSAL_LM"
+  target_modules:
+    - "q_proj"
+    - "k_proj"
+    - "v_proj"
+    - "o_proj"
+    - "gate_proj"
+    - "up_proj"
+    - "down_proj"
+
+training:
+  output_dir: "checkpoints/sentinel-slm-lora"
+  num_train_epochs: 3
+  per_device_train_batch_size: 2
+  per_device_eval_batch_size: 2
+  gradient_accumulation_steps: 8
+  learning_rate: 2.0e-4
+  lr_scheduler_type: "cosine"
+  warmup_ratio: 0.05
+  weight_decay: 0.01
+  max_seq_length: 1024
+  gradient_checkpointing: true
+  optim: "paged_adamw_8bit"
+  logging_steps: 10
+  eval_strategy: "steps"
+  eval_steps: 50
+  save_strategy: "steps"
+  save_steps: 50
+  save_total_limit: 3
+  load_best_model_at_end: true
+  metric_for_best_model: "eval_loss"
+  early_stopping_patience: 3
+  bf16: "auto"
+  fp16: "auto"
+  seed: 42
+
+cpu_smoke:
+  enabled: false
+  max_steps: 2
+  max_train_samples: 16
+  max_eval_samples: 8
+  max_seq_length: 256
+  per_device_train_batch_size: 1
+  gradient_accumulation_steps: 1

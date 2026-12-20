@@ -1,0 +1,44 @@
+{
+  "dataset_version": "1.0.0-seed",
+  "note": "Curated high-diversity seed dataset across all 15 categories and 4 languages. No repetitive synthetic padding added. To scale toward 15,000-30,000 examples, pass licensed public Indian scam/Indic corpora via --external-jsonl.",
+  "raw_count": 104,
+  "deduplicated_count": 104,
+  "duplicates_removed": 0,
+  "splits": {
+    "train": 76,
+    "val": 12,
+    "test": 16,
+    "robustness_test": 10
+  },
+  "language_distribution": {
+    "hinglish": 26,
+    "hindi": 26,
+    "marathi": 26,
+    "english": 26
+  },
+  "label_distribution": {
+    "high_risk": 68,
+    "medium_risk": 4,
+    "low_risk": 24,
+    "needs_review": 8
+  },
+  "category_distribution": {
+    "fake_kyc": 12,
+    "otp_theft": 8,
+    "upi_collect_fraud": 8,
+    "qr_code_scam": 4,
+    "fake_customer_support": 4,
+    "lottery_reward_scam": 4,
+    "refund_scam": 4,
+    "screen_sharing_fraud": 4,
+    "impersonation_scam": 4,
+    "urgent_transfer_request": 4,
+    "phishing_link": 4,
+    "account_blocking_threat": 4,
+    "suspicious_loan_offer": 4,
+    "investment_fraud": 4,
+    "normal_financial": 32
+  },
+  "hard_negative_count": 20,
+  "seed": 42
+}

@@ -1,0 +1,29 @@
+# Sentinel-SLM Evaluation Configuration
+
+evaluation:
+  test_file: "datasets/processed/test.jsonl"
+  robustness_file: "datasets/processed/robustness_test.jsonl"
+  results_dir: "results"
+  default_backend: "rules"  # Options: rules, tfidf, slm, api
+  slm_adapter_path: "checkpoints/sentinel-slm-lora/best"
+  base_model: "Qwen/Qwen3-4B"
+  max_new_tokens: 512
+  batch_size: 4
+
+thresholds:
+  target_recall_high_risk: 0.90     # High priority: avoid missed scams (FN)
+  max_false_positive_rate: 0.12     # Protect legitimate transactions (FP)
+  target_macro_f1: 0.85
+  target_json_validity: 0.99
+  max_p95_latency_ms_gpu: 800
+
+slices:
+  languages:
+    - "hindi"
+    - "hinglish"
+    - "marathi"
+    - "english"
+  hard_negative_flag: true
+  prompt_injection_tests: true
+  misspelling_tests: true
+  unseen_pattern_tests: true
